@@ -1,0 +1,175 @@
+name: REDCap tests (reusable)
+on:
+  workflow_call:
+    inputs:
+      lane:
+        description: "Which REDCap to test against: dev, standard, or lts"
+        required: true
+        type: string
+      module_dir:
+        description: "Folder name for the module inside redcap/modules (e.g. my_module_v99)"
+        required: true
+        type: string
+    secrets:
+      ALL_REPOS_TOKEN:
+        required: true
+
+jobs:
+  test:
+    name: ${{ inputs.lane }}
+    timeout-minutes: 90
+    # Pinned: Playwright 1.58 can't install browser deps on ubuntu-latest (26.04)
+    runs-on: ubuntu-24.04
+    env:
+      UPSTREAM: vanderbilt-redcap/REDCap
+      CONTAINER: redcap-docker/testing_container
+      DATA: redcap-docker/testing_container/data
+      LANE: ${{ inputs.lane }}
+      MODULE_DIR: ${{ inputs.module_dir }}
+      GH_TOKEN: ${{ secrets.ALL_REPOS_TOKEN }}
+    steps:
+      - name: Resolve REDCap version
+        id: rc
+        run: |
+          case "$LANE" in
+            dev|standard) LABEL='(Standard)' ;;
+            lts)          LABEL='(LTS)' ;;
+            *) echo "::error::Unknown lane '$LANE' (use dev, standard, or lts)"; exit 1 ;;
+          esac
+          V=$(gh release list --repo "$UPSTREAM" --limit 50 \
+                --exclude-drafts --exclude-pre-releases --json tagName,name \
+              | jq -r --arg l "$LABEL" '[.[] | select(.name | contains($l))][0].tagName // empty')
+          if [ -z "$V" ]; then echo "::error::No release titled with $LABEL found"; exit 1; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if [ "$LANE" = dev ]; then
+            echo "Lane **dev**: current $UPSTREAM code on the $V webroot" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Lane **$LANE**: REDCap **$V**" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Get redcap-docker
+        run: |
+          git clone --depth 1 https://github.com/AndrewPoppe/redcap-docker.git
+          mkdir -p "$DATA"
+
+      - name: Download REDCap ${{ steps.rc.outputs.version }}
+        env:
+          V: ${{ steps.rc.outputs.version }}
+        run: |
+          gh release download "$V" --repo "$UPSTREAM" --pattern "redcap${V}.zip" --dir "$DATA"
+          cd "$DATA" && unzip -q "redcap${V}.zip" && rm "redcap${V}.zip"
+          test -d "redcap/redcap_v${V}" || { echo "::error::Unexpected zip layout"; ls -la redcap; exit 1; }
+
+      # Dev lane: keep the release's webroot, swap in current upstream code as its version folder
+      - name: Remove released version folder (dev)
+        if: inputs.lane == 'dev'
+        run: rm -rf "$DATA/redcap/redcap_v${{ steps.rc.outputs.version }}"
+
+      - name: Check out current REDCap code (dev)
+        if: inputs.lane == 'dev'
+        uses: actions/checkout@v5
+        with:
+          repository: vanderbilt-redcap/REDCap
+          token: ${{ secrets.ALL_REPOS_TOKEN }}
+          path: redcap-docker/testing_container/data/redcap/redcap_v${{ steps.rc.outputs.version }}
+          persist-credentials: false
+
+      - name: Record dev commit (dev)
+        if: inputs.lane == 'dev'
+        working-directory: redcap-docker/testing_container/data/redcap/redcap_v${{ steps.rc.outputs.version }}
+        run: |
+          echo "Commit tested: \`$(git rev-parse --short HEAD)\`" >> "$GITHUB_STEP_SUMMARY"
+
+      # Checked out before the containers start: the compose override that adds the
+      # mail catcher (Mailpit) lives in this repository
+      - uses: actions/checkout@v5
+        with:
+          path: module_src
+
+      - name: Start Docker REDCap Container
+        working-directory: ./redcap-docker/testing_container
+        env:
+          COMPOSE_FILE: docker-compose.yaml:${{ github.workspace }}/module_src/tests/docker/docker-compose.mailpit.yml
+        run: |
+          docker compose pull
+          # If a container doesn't become healthy, show why before failing
+          docker compose up -d --wait || {
+            docker compose ps -a
+            docker compose logs --no-color --tail=200
+            exit 1
+          }
+
+      # "Healthy" only means the database is reachable. REDCap installs itself and creates
+      # its users after that, so wait until the login page is served.
+      - name: Wait for REDCap
+        run: |
+          timeout 300 bash -c 'until curl -fsS http://localhost/ | grep -q "name=.username."; do sleep 3; done' || {
+            echo "::error::REDCap did not serve its login page within 5 minutes"
+            (cd "$CONTAINER" && docker compose logs --no-color --tail=200 redcap)
+            exit 1
+          }
+
+      # The REDCap container takes ownership of its webroot (data/redcap) on startup, so the
+      # runner needs access to that directory as well as modules to put the module in.
+      # A copy (not a move): Playwright runs from the checkout, PHPUnit from the copy.
+      - name: Install module into REDCap
+        id: install
+        run: |
+          sudo chmod a+rx "$DATA/redcap"
+          sudo chmod -R 777 "$DATA/redcap/modules"
+          cp -r ./module_src "$DATA/redcap/modules/$MODULE_DIR"
+          rm -rf "$DATA/redcap/modules/$MODULE_DIR/.git"
+          chmod -R a+rX "$DATA/redcap/modules/$MODULE_DIR"
+
+      # PHPUnit ships with REDCap (UnitTests/vendor) and runs inside the REDCap container,
+      # as described in the External Module Framework's unit testing documentation
+      - name: Run unit tests (PHPUnit)
+        id: unit
+        working-directory: ./redcap-docker/testing_container
+        run: |
+          docker compose exec -T redcap php \
+            "/var/www/html/redcap_v${{ steps.rc.outputs.version }}/UnitTests/vendor/bin/phpunit" \
+            -c "/var/www/html/modules/$MODULE_DIR/phpunit.xml" --testdox
+
+      - uses: actions/setup-node@v4
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        with:
+          # Pinned: on lts/* (Node 26) the Playwright 1.58 browser install hangs after downloading
+          node-version: 24
+
+      - name: Install dependencies
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: ./module_src/tests/playwright
+        run: npm ci
+
+      # Only Chromium is used (playwright.config.js). The timeout makes a stalled
+      # download fail fast instead of using up the job's time limit
+      - name: Install Playwright Browsers
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 10
+        working-directory: ./module_src/tests/playwright
+        run: npx playwright install --with-deps chromium
+
+      # Runs even when the unit tests failed, so that one run reports on both
+      - name: Run end-to-end tests (Playwright)
+        id: e2e
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: ./module_src/tests/playwright
+        env:
+          REDCAP_URL: http://localhost
+          REDCAP_VERSION: ${{ steps.rc.outputs.version }}
+          MAILPIT_URL: http://localhost:8025
+        run: npx playwright test
+
+      # The HTML report holds the screenshots of every test (and traces of failed ones)
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure') }}
+        with:
+          name: playwright-report-${{ inputs.lane }}
+          path: module_src/tests/playwright/playwright-report/
+          retention-days: 30
+
+      - name: Show container logs
+        if: ${{ failure() }}
+        working-directory: ./redcap-docker/testing_container
+        run: docker compose logs --no-color --tail=300 redcap || true

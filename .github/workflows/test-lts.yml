@@ -1,0 +1,16 @@
+name: REDCap LTS
+on:
+  push:
+    # TEMPORARY: ci-tests is the branch the new test suite is being built on. Remove before merging.
+    branches: [master, ci-tests]
+  workflow_dispatch:
+  schedule:
+    - cron: '0 9 * * 1'
+jobs:
+  test:
+    uses: ./.github/workflows/redcap-tests.yml
+    with:
+      lane: lts
+      module_dir: redcap_pro_v99
+    secrets:
+      ALL_REPOS_TOKEN: ${{ secrets.ALL_REPOS_TOKEN }}
