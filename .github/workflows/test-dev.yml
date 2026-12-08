@@ -2,6 +2,8 @@ name: REDCap Dev
 on:
   push:
     branches: [master]
+  pull_request:
+    branches: [master]
   workflow_dispatch:
   schedule:
     - cron: '0 9 * * *'
