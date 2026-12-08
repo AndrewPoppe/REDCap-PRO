@@ -19,6 +19,7 @@ const {
     waitForMfaCode,
     submitMfaCode,
     moduleLogRows,
+    unique,
 } = require('../fixtures/rcpro');
 const { moduleUrl, getModuleSettings, saveModuleSettings, asAdmin } = require('../fixtures/redcap');
 const { config } = require('../fixtures/config');
@@ -355,12 +356,8 @@ test.describe('how long a passed check lasts', () => {
 });
 
 test.describe('a participant who has passed only the password', () => {
-    // Module bug: REDCapPRO.php:385-388 (redcap_survey_page_top) sends the redirect to src/mfa
-    // but returns without $this->exitAfterHook(), so REDCap goes on to render the survey into
-    // the body of the 302 response. Expected: a redirect with no survey in it. Actual: the
-    // body is the complete survey page (title "Form 1", the favorite_color and survey_username
-    // inputs), readable by anyone who knows the password but not the second factor.
-    test.fixme('is redirected to the 2-Step Login page without being sent the survey', async ({ adminPage, participantPage, snap }) => {
+    // The redirect to the 2-Step Login page must not carry the survey in its body (GHSA-rpwh-6cgw-886c)
+    test('is redirected to the 2-Step Login page without being sent the survey', async ({ adminPage, participantPage, snap }) => {
         const participant = await createParticipant(adminPage, project.pid);
         await loginToMfaPage(participantPage, participant);
         await snap(participantPage, 'waiting for the code');
@@ -371,5 +368,27 @@ test.describe('a participant who has passed only the password', () => {
         const body = await response.text();
         expect(body).not.toContain('favorite_color');
         expect(body).not.toContain('survey_username');
+    });
+
+    test('cannot submit the survey', async ({ adminPage, participantPage }) => {
+        const participant = await createParticipant(adminPage, project.pid);
+        await loginToMfaPage(participantPage, participant);
+
+        const color = unique('password-only');
+        const response = await participantPage.request.post(project.surveyUrl, {
+            form: {
+                favorite_color: color,
+                survey_username: participant.username,
+                form_1_complete: '2',
+                __page__: '1',
+                'submit-action': 'submit-btn-saverecord',
+            },
+            maxRedirects: 0,
+        });
+        // Sent to the 2-Step Login page, like a request for the survey page
+        expect(response.status()).toBe(302);
+        expect(response.headers().location).toContain('page=src%2Fmfa');
+        const records = await project.api.exportRecords();
+        expect(records.some((r) => r.favorite_color === color)).toBe(false);
     });
 });

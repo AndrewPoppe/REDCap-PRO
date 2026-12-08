@@ -344,6 +344,35 @@ class SurveyUsernameTagTest extends RedcapProTestCase
         );
     }
 
+    public function testGivenUsernameIsUsedInsteadOfTheSurveySession()
+    {
+        $this->addField('username_one', self::TAG);
+        $_POST = [ 'username_one' => 'forged' ];
+
+        $this->tag->enforceSubmittedValues('123-45-678');
+
+        $this->assertSame([ 'username_one' => '123-45-678' ], $_POST);
+    }
+
+    public function testValuesWaitingForTheSurveyLoginStepAreReplacedToo()
+    {
+        // REDCap's Survey Login makes __survey_admission_pending the submission once the login passes
+        $this->addField('username_one', self::TAG);
+        $this->addField('comment');
+        $_POST = [
+            'survey-auth-submit'         => '1',
+            '__survey_admission_pending' => [ 'username_one' => 'forged', 'comment' => 'kept', 'submit-action' => 'submit-btn-saverecord' ],
+        ];
+
+        $this->tag->enforceSubmittedValues('123-45-678');
+
+        $this->assertSame(
+            [ 'username_one' => '123-45-678', 'comment' => 'kept', 'submit-action' => 'submit-btn-saverecord' ],
+            $_POST['__survey_admission_pending']
+        );
+        $this->assertArrayNotHasKey('username_one', $_POST);
+    }
+
     public function testTaggedFieldsThatWereNotSubmittedAreNotAdded()
     {
         $this->addField('username_one', self::TAG, 'text', null, 'survey_one');

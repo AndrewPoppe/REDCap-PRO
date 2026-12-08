@@ -541,14 +541,9 @@ test.describe('the participant session', () => {
 });
 
 test.describe('without a REDCap-PRO session', () => {
-    // Module bug: REDCapPRO.php:348-583
-    // Expected: a survey submission from a browser that never logged in to REDCap-PRO is
-    // rejected, like the survey page itself.
-    // Actual: REDCap saves the POST before redcap_survey_page_top runs, and no module hook
-    // checks the session for submissions (REDCapPRO.php:348-583 only gates the rendering).
-    // The POST below creates a record with the values sent, including a made-up
-    // @RCPRO-SURVEY-USERNAME value, attributed to "[survey respondent]".
-    test.fixme('a survey submission without a login saves nothing', async ({ browser }) => {
+    // REDCap saves a survey submission before redcap_survey_page_top runs, so the module
+    // checks submissions separately (GHSA-p8qr-xqwp-5fjp)
+    test('a survey submission without a login saves nothing', async ({ browser }) => {
         const context = await browser.newContext();
         try {
             const color = unique('anonymous');
@@ -562,6 +557,70 @@ test.describe('without a REDCap-PRO session', () => {
                 },
                 maxRedirects: 0,
             });
+            const records = await project.api.exportRecords();
+            expect(records.some((r) => r.favorite_color === color)).toBe(false);
+        } finally {
+            await context.close();
+        }
+    });
+
+    test('a submission after the participant logged out in another tab saves nothing and asks for the login', async ({ participantPage: page, snap }) => {
+        await loginOnSurvey(page, project.surveyUrl, alpha);
+        const color = unique('after-logout');
+        await page.locator('input[name="favorite_color"]').fill(color);
+
+        const other = await page.context().newPage();
+        await other.goto(moduleUrl('src/logout', { pid: project.pid, noAuth: true, params: { cancelPopup: 'true' } }));
+        await expect(other.locator('h2.title')).toHaveText('Logged Out');
+        await other.close();
+
+        await page.getByRole('button', { name: 'Submit' }).click();
+        await expect(page).toHaveURL(/page=src%2Flogin/);
+        await snap(page, 'login after the refused submission');
+        const records = await project.api.exportRecords();
+        expect(records.some((r) => r.favorite_color === color)).toBe(false);
+
+        // The login leads back to the survey
+        await submitLogin(page, alpha.username, /** @type {string} */ (alpha.password));
+        await expect(page).toHaveURL(project.surveyUrl);
+        await expect(page.locator('input[name="survey_username"]')).toHaveValue(alpha.username);
+    });
+
+    test('a participant logged in for another project cannot submit a survey of a project they are not enrolled in', async ({ participantPage: page }) => {
+        // bravo is enrolled in `project` only
+        await loginOnSurvey(page, project.surveyUrl, bravo);
+        const color = unique('wrong-project');
+        const response = await page.context().request.post(otherProject.surveyUrl, {
+            form: {
+                favorite_color: color,
+                survey_username: bravo.username,
+                form_1_complete: '2',
+                __page__: '1',
+                'submit-action': 'submit-btn-saverecord',
+            },
+            maxRedirects: 0,
+        });
+        // Answered with the Not Enrolled page, like the survey page itself
+        expect(await response.text()).toContain(NOT_ENROLLED.message);
+        const records = await otherProject.api.exportRecords();
+        expect(records.some((r) => r.favorite_color === color)).toBe(false);
+    });
+
+    test('a survey submission sent to the survey script inside the REDCap version directory saves nothing', async ({ browser }) => {
+        const context = await browser.newContext();
+        try {
+            const hash = new URL(project.surveyUrl).searchParams.get('s');
+            const color = unique('version-dir');
+            const form = {
+                favorite_color: color,
+                survey_username: 'not-a-participant',
+                form_1_complete: '2',
+                __page__: '1',
+                'submit-action': 'submit-btn-saverecord',
+            };
+            // Two forms of the URL that REDCap's own check against calls inside the version directory lets through
+            await context.request.post(versionUrl(`Surveys/index.php?s=${hash}&x=/y`), { form, maxRedirects: 0 });
+            await context.request.post(versionUrl(`Surveys/index.php/?s=${hash}`), { form, maxRedirects: 0 });
             const records = await project.api.exportRecords();
             expect(records.some((r) => r.favorite_color === color)).toBe(false);
         } finally {
