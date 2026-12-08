@@ -374,12 +374,9 @@ test.describe('authentication', () => {
         }
     });
 
-    test.fixme('a Monitor\'s token gets only the permission error, not the validation result of the payload', async ({ mail }) => {
-        // Module bug: src/api.php:25-34
-        // Expected: the role check comes first, so a token holder who may not use the API learns
-        // nothing about the participants in the system. Actual: src/api.php:25-34 validates the
-        // payload and answers "Email address already exists: <email>" (or "Username is not
-        // associated ...") before the role check at src/api.php:38-43.
+    test('a Monitor\'s token gets only the permission error, not the validation result of the payload', async ({ mail }) => {
+        // The role check comes first, so a token holder who may not use the API learns nothing
+        // about the participants in the system (GHSA-x338-m559-w3h2)
         const registered = newParticipant('disclosed');
         await registerViaApi(mail, [registered]);
         const result = await api(tokens[STAFF.monitor], 'register', [{ ...newParticipant('probe'), email: registered.email }]);

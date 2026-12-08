@@ -22,6 +22,15 @@ try {
         throw new \Error($module->tt("api_error2"));
     }
 
+    // Only allow Normal Users and above to use the API. This comes before the validation result,
+    // which tells whether an email address or username is registered (GHSA-x338-m559-w3h2)
+    if ( ((int) $apiHandler->getRole()) < 2 ) {
+        echo json_encode([
+            "error" => $module->tt("api_error4"),
+        ], JSON_PRETTY_PRINT);
+        return;
+    }
+
     if ( !$apiHandler->valid ) {
         echo json_encode($apiHandler->errorMessages, JSON_PRETTY_PRINT);
         throw new \Error($module->tt("api_error3"));
@@ -30,14 +39,6 @@ try {
     $module->logError("Error using API", $e);
     echo json_encode([
         "error" => $e->getMessage(),
-    ], JSON_PRETTY_PRINT);
-    return;
-}
-
-// Only allow Normal Users and above to use the API
-if ( ((int) $apiHandler->getRole()) < 2 ) {
-    echo json_encode([
-        "error" => $module->tt("api_error4"),
     ], JSON_PRETTY_PRINT);
     return;
 }
