@@ -197,10 +197,23 @@ $participants = $participantHelper->getAllParticipants();
     const RCPRO_module = <?= $module->getJavascriptModuleObjectName() ?>;
     (function ($, window, document) {
 
+        // The names and email address reach these dialogs HTML-escaped once (stored names are
+        // escaped as well). They are decoded here and only ever set as text or input values, never
+        // as HTML, so names stored unescaped by earlier versions cannot add markup (GHSA-w92x-3r3x-r647)
+        const decodeEntities = function (value) {
+            const textarea = document.createElement("textarea");
+            textarea.innerHTML = value ?? "";
+            return textarea.value;
+        };
+
         RCPRO_module.changeParticipantName = function (rcpro_participant_id, fname, lname) {
             Swal.fire({
                 title: RCPRO_module.tt("cc_participants_enter_new_name"),
-                html: `<input id="swal-fname" class="swal2-input" value="${fname}"><input id="swal-lname" class="swal2-input" value="${lname}">`,
+                html: `<input id="swal-fname" class="swal2-input"><input id="swal-lname" class="swal2-input">`,
+                didOpen: () => {
+                    document.getElementById("swal-fname").value = decodeEntities(fname);
+                    document.getElementById("swal-lname").value = decodeEntities(lname);
+                },
                 confirmButtonText: RCPRO_module.tt("cc_participants_change_name"),
                 showCancelButton: true,
                 allowEnterKey: false,
@@ -235,9 +248,9 @@ $participants = $participantHelper->getAllParticipants();
 
         RCPRO_module.changeEmailAddress = function (rcpro_participant_id, fname, lname, email) {
             Swal.fire({
-                title: RCPRO_module.tt("cc_participants_enter_new_email", [fname, lname]),
+                titleText: RCPRO_module.tt("cc_participants_enter_new_email", [decodeEntities(fname), decodeEntities(lname)]),
                 input: "email",
-                inputPlaceholder: email,
+                inputPlaceholder: decodeEntities(email),
                 confirmButtonText: RCPRO_module.tt("cc_participants_change_email"),
                 showCancelButton: true,
                 confirmButtonColor: "<?= $module::$COLORS["primary"] ?>",
@@ -254,7 +267,7 @@ $participants = $participantHelper->getAllParticipants();
 
         RCPRO_module.toggleActiveStatus = function (rcpro_participant_id, activeStatus, fname, lname) {
             Swal.fire({
-                title: RCPRO_module.tt("cc_participants_toggle_active_status", [activeStatus ? "deactivate" : "reactivate", fname, lname]),
+                titleText: RCPRO_module.tt("cc_participants_toggle_active_status", [activeStatus ? "deactivate" : "reactivate", decodeEntities(fname), decodeEntities(lname)]),
                 confirmButtonText: RCPRO_module.tt(activeStatus ? "cc_participants_deactivate" : "cc_participants_reactivate"),
                 icon: "warning",
                 iconColor: "<?= $module::$COLORS["primary"] ?>",
