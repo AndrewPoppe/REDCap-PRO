@@ -31,6 +31,9 @@ try {
         return;
     }
 
+    // Not before the role check: which participants the payload names takes more or less work to
+    // check depending on whether they are registered
+    $apiHandler->contentsValid();
     if ( !$apiHandler->valid ) {
         echo json_encode($apiHandler->errorMessages, JSON_PRETTY_PRINT);
         throw new \Error($module->tt("api_error3"));
