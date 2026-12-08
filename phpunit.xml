@@ -20,7 +20,6 @@
                  so test classes have to sit directly in tests/ (not in a subdirectory). -->
             <directory suffix="Test.php">tests</directory>
             <exclude>tests/playwright</exclude>
-            <exclude>tests/playwright_old</exclude>
         </testsuite>
     </testsuites>
 </phpunit>
