@@ -218,6 +218,8 @@ async function registerParticipant(staffPage, pid, options = {}) {
 async function enrollParticipant(staffPage, pid, email, dag) {
     await staffPage.goto(moduleUrl('src/enroll', { pid }));
     await staffPage.locator('#REDCapPRO_Search').fill(email);
+    // The page enables the Search button on keydown, click or blur of the field, not on input
+    await staffPage.locator('#REDCapPRO_Search').blur();
     await staffPage.locator('#emailSearchButton').click();
     await staffPage.locator('#searchResults').getByText(email).click();
     const confirmForm = staffPage.locator('#confirm-form');
@@ -299,6 +301,73 @@ async function loginOnSurvey(page, surveyUrl, participant) {
     await expect(page).not.toHaveURL(/page=src%2Flogin/);
 }
 
+/**
+ * Switch multi-factor authentication for a project on the REDCap-PRO Settings page.
+ * The page only offers MFA while the system setting `mfa-system` is on, and the
+ * authenticator-app checkbox only while `mfa-authenticator-app-system` is on too.
+ * @param {import('@playwright/test').Page} staffPage page logged in as an administrator or REDCap-PRO manager
+ * @param {number} pid
+ * @param {Object} options
+ * @param {boolean} options.mfa "Checking this will require MFA."
+ * @param {boolean} [options.authenticatorApp] "Allow MFA Authenticator App" (default false)
+ */
+async function setProjectMfa(staffPage, pid, { mfa, authenticatorApp = false }) {
+    await staffPage.goto(moduleUrl('src/settings', { pid }));
+    await expect(staffPage.locator('#settings-form')).toBeVisible();
+    await staffPage.locator('#mfa-check').setChecked(mfa);
+    const appCheckbox = staffPage.locator('#mfa-authenticator-app');
+    if (mfa && (await appCheckbox.count()) > 0) await appCheckbox.setChecked(authenticatorApp);
+    const submit = staffPage.locator('#rcpro-submit-button');
+    // The button is enabled by the first change in the form: still disabled means nothing to save
+    if (await submit.isDisabled()) return;
+    await Promise.all([
+        staffPage.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes('src%2Fsettings')),
+        submit.click(),
+    ]);
+    await staffPage.waitForLoadState('load');
+}
+
+/**
+ * Wait for the email with an MFA security code and return the code.
+ * @param {string} address the participant's email address
+ * @param {Date|number} since only emails received at or after this time
+ * @returns {Promise<{code: string, email: import('./mailpit').Email}>}
+ */
+async function waitForMfaCode(address, since) {
+    const email = await new Mailpit().waitForEmail({ to: address, subject: SUBJECT.MFA_CODE, since });
+    const match = email.html.match(/Security code:\s*<strong>\s*(\d{6})\s*<\/strong>/);
+    if (!match) throw new Error(`The security code email has no 6-digit code:\n${email.html}`);
+    return { code: match[1], email };
+}
+
+/**
+ * Type a security code into one of the MFA page's forms and submit it.
+ * @param {import('@playwright/test').Locator} container `#emailMFAContainer` or `#mfaAuthenticatorContainer`
+ * @param {string} code
+ */
+async function submitMfaCode(container, code) {
+    await container.locator('input[name="mfa_token"]').fill(code);
+    await Promise.all([
+        container.page().waitForEvent('domcontentloaded'),
+        container.locator('button[type="submit"]').click(),
+    ]);
+}
+
+/**
+ * Open a project's REDCap-PRO Logs page, search it, and return the rows with the given message.
+ * @param {import('@playwright/test').Page} staffPage page logged in as a REDCap user who may see the logs
+ * @param {number} pid
+ * @param {string} search text to search the log for, e.g. a participant's username
+ * @param {string} message the log message the rows must have
+ */
+async function moduleLogRows(staffPage, pid, search, message) {
+    await staffPage.goto(moduleUrl('src/logs', { pid }));
+    await staffPage.locator('div.dt-search input').fill(search);
+    // The search is sent to the server after a delay; the table says when it has been applied
+    await expect(staffPage.locator('div.dt-info')).toContainText('filtered from');
+    return staffPage.locator('#RCPRO_TABLE tbody tr').filter({ has: staffPage.getByRole('cell', { name: message, exact: true }) });
+}
+
 let ipCounter = 0;
 
 /**
@@ -353,6 +422,10 @@ module.exports = {
     createParticipant,
     submitLogin,
     loginOnSurvey,
+    setProjectMfa,
+    waitForMfaCode,
+    submitMfaCode,
+    moduleLogRows,
     uniqueClientIp,
     newParticipantContext,
 };

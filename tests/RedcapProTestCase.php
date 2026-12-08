@@ -24,6 +24,8 @@ abstract class RedcapProTestCase extends \ExternalModules\ModuleBaseTest
 
     private array $serverBackup = [];
     private int $participantCounter = 0;
+    /** @var string[] files written by createEdoc(), deleted in tearDown() */
+    private array $edocFiles = [];
 
     public function setUp() : void
     {
@@ -45,6 +47,12 @@ abstract class RedcapProTestCase extends \ExternalModules\ModuleBaseTest
     public function tearDown() : void
     {
         db_query('ROLLBACK');
+        foreach ( $this->edocFiles as $file ) {
+            @unlink($file);
+        }
+        $this->edocFiles = [];
+        \ExternalModules\ExternalModules::setUsername(null);
+        \ExternalModules\ExternalModules::setSuperUser(null);
         $_SERVER  = $this->serverBackup;
         $_GET     = [];
         $_POST    = [];
@@ -167,5 +175,128 @@ abstract class RedcapProTestCase extends \ExternalModules\ModuleBaseTest
         }
         usort($rows, fn ($a, $b) => $a['log_id'] <=> $b['log_id']);
         return $rows;
+    }
+
+    /**
+     * Make the code under test see a logged-in REDCap user. The user gets a redcap_user_information
+     * row inside the test's transaction, because the framework's getUser() needs one.
+     */
+    protected function actAs(string $username, bool $superUser = false) : void
+    {
+        $this->createRedcapUser($username, $superUser);
+        \ExternalModules\ExternalModules::setUsername($username);
+        $this->assertSame($username, $this->module->safeGetUsername());
+    }
+
+    /**
+     * Create a REDCap user (a redcap_user_information row inside the test's transaction)
+     * without logging in as that user.
+     */
+    protected function createRedcapUser(string $username, bool $superUser = false) : void
+    {
+        $this->module->query(
+            'INSERT INTO redcap_user_information (username, user_email, user_firstname, user_lastname, super_user)
+             VALUES (?, ?, ?, ?, ?)',
+            [ $username, $username . '@example.org', 'Unit', 'Tester', $superUser ? 1 : 0 ]
+        );
+    }
+
+    /**
+     * Store a module setting as a row of redcap_external_module_settings (system setting when
+     * $pid is null). Needed for the framework methods that read the table instead of the
+     * in-memory test settings, e.g. getSubSettings().
+     */
+    protected function storeSettingInDatabase(string $key, $value, ?int $pid = null) : void
+    {
+        $moduleId = \ExternalModules\ExternalModules::getIdForPrefix($this->module->PREFIX);
+        // Replace, not add to, a value the server already has (e.g. left by the e2e suite):
+        // the framework reads only one of several rows with the same key.
+        $this->module->query(
+            'DELETE FROM redcap_external_module_settings WHERE external_module_id = ? AND project_id <=> ? AND `key` = ?',
+            [ $moduleId, $pid, $key ]
+        );
+        $this->module->query(
+            'INSERT INTO redcap_external_module_settings (external_module_id, project_id, `key`, type, value)
+             VALUES (?, ?, ?, ?, ?)',
+            [
+                $moduleId,
+                $pid,
+                $key,
+                is_array($value) ? 'json-array' : 'string',
+                is_array($value) ? json_encode($value) : (string) $value,
+            ]
+        );
+    }
+
+    /**
+     * Store a file the way REDCap stores uploaded files (local edoc storage) and return its doc_id.
+     * The metadata row is rolled back and the file is deleted after the test.
+     */
+    protected function createEdoc(string $contents, string $docName = 'unit-test.ini') : int
+    {
+        $storedName = 'rcpro_unit_test_' . bin2hex(random_bytes(8)) . '_' . $docName;
+        $path       = EDOC_PATH . \Files::getLocalStorageSubfolder(null, true) . $storedName;
+        $this->assertNotFalse(file_put_contents($path, $contents), "Could not write {$path}");
+        $this->edocFiles[] = $path;
+        $this->module->query(
+            'INSERT INTO redcap_edocs_metadata (stored_name, mime_type, doc_name, doc_size, file_extension, stored_date)
+             VALUES (?, ?, ?, ?, ?, NOW())',
+            [ $storedName, 'text/plain', $docName, strlen($contents), pathinfo($docName, PATHINFO_EXTENSION) ]
+        );
+        $result = $this->module->query('SELECT doc_id FROM redcap_edocs_metadata WHERE stored_name = ?', [ $storedName ]);
+        return (int) $result->fetch_assoc()['doc_id'];
+    }
+
+    /**
+     * Give a REDCap user a REDCap-PRO role (3 manager, 2 user, 1 monitor) in a project by writing the
+     * in-memory role lists directly, without the logging done by changeUserRole().
+     */
+    protected function assignRole(string $username, int $role, int $pid) : void
+    {
+        $key   = [ 3 => 'managers', 2 => 'users', 1 => 'monitors' ][$role];
+        $users = $this->module->getProjectSetting($key, $pid) ?? [ '' ];
+        $users[] = $username;
+        $this->module->setProjectSetting($key, $users, $pid);
+    }
+
+    /**
+     * Give a REDCap user rights in a project (a redcap_user_rights row), optionally assigned to a DAG.
+     */
+    protected function addProjectUser(int $pid, string $username, ?int $groupId = null) : void
+    {
+        $this->module->query(
+            'INSERT INTO redcap_user_rights (project_id, username, group_id) VALUES (?, ?, ?)',
+            [ $pid, $username, $groupId ]
+        );
+    }
+
+    /**
+     * Create a data access group in a project and return its group_id.
+     */
+    protected function createDag(int $pid, string $name) : int
+    {
+        $this->module->query('INSERT INTO redcap_data_access_groups (project_id, group_name) VALUES (?, ?)', [ $pid, $name ]);
+        $result = $this->module->query('SELECT MAX(group_id) AS id FROM redcap_data_access_groups WHERE project_id = ?', [ $pid ]);
+        return (int) $result->fetch_assoc()['id'];
+    }
+
+    /**
+     * The e-mails REDCap logged in redcap_outgoing_email_sms_log for a recipient, oldest first.
+     * Messages sent during the test are rolled back with it (the copy in the mail catcher is not).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    protected function findSentEmails(string $recipient) : array
+    {
+        $result = $this->module->query(
+            'SELECT sender, recipients, email_cc, email_subject, message_html
+             FROM redcap_outgoing_email_sms_log WHERE recipients = ? ORDER BY email_id',
+            [ $recipient ]
+        );
+        $emails = [];
+        while ( $row = $result->fetch_assoc() ) {
+            $emails[] = $row;
+        }
+        return $emails;
     }
 }

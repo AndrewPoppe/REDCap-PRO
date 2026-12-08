@@ -246,6 +246,42 @@ async function getSuperToken(page, username) {
 }
 
 /**
+ * Create a REDCap API token for a user of a project (or read the existing one), the way an
+ * administrator does on Control Center > API Tokens. The user must already be a user of the
+ * project. Creating the token also sets the user's API rights in the project; when the user
+ * already has a token, it is returned and the rights are left as they are. Must be called
+ * with a page that is logged in as an administrator. REDCap emails the user that their token
+ * was viewed.
+ * @param {import('@playwright/test').Page} page
+ * @param {number|string} pid
+ * @param {string} username
+ * @param {Object} [rights]
+ * @param {0|1} [rights.api_export] default 1
+ * @param {0|1} [rights.api_import] default 1
+ * @returns {Promise<string>}
+ */
+async function createApiToken(page, pid, username, rights = {}) {
+    await page.goto(versionUrl('ControlCenter/user_api_tokens.php'));
+    const form = { redcap_csrf_token: await csrfToken(page) };
+    const endpoint = (/** @type {Record<string, string|number>} */ params) => {
+        const query = new URLSearchParams({ api_username: username, api_pid: String(pid) });
+        for (const [key, value] of Object.entries(params)) query.set(key, String(value));
+        return versionUrl(`ControlCenter/user_api_ajax.php?${query.toString()}`);
+    };
+    await page.request.post(endpoint({
+        action: 'createToken',
+        api_export: rights.api_export ?? 1,
+        api_import: rights.api_import ?? 1,
+        api_modules: 0,
+        mobile_app: 0,
+    }), { form });
+    const response = await page.request.post(endpoint({ action: 'viewToken' }), { form });
+    const match = (await response.text()).match(/\b[A-F0-9]{32}\b/);
+    if (!match) throw new Error(`Could not create an API token for ${username} in project ${pid}`);
+    return match[0];
+}
+
+/**
  * Enable the module for the whole system in Control Center > External Modules > Manage.
  * Does nothing when it is already enabled.
  * @param {import('@playwright/test').Page} page logged in as an administrator
@@ -369,6 +405,7 @@ module.exports = {
     login,
     csrfToken,
     getSuperToken,
+    createApiToken,
     enableModuleSystemWide,
     enableModuleOnProject,
     disableModuleOnProject,
