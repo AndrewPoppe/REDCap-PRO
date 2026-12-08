@@ -1,8 +1,7 @@
 name: REDCap Standard
 on:
   push:
-    # TEMPORARY: ci-tests is the branch the new test suite is being built on. Remove before merging.
-    branches: [master, ci-tests]
+    branches: [master]
   workflow_dispatch:
   schedule:
     - cron: '0 9 * * 1'
