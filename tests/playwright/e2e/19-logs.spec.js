@@ -605,6 +605,20 @@ test('a CSV export neutralises values that a spreadsheet would run as a formula'
     expect(participantLine?.[LOG_COLUMNS.indexOf('rcpro_username')]).toBe(participant.username);
 });
 
+test('a CSV export writes the text the table shows, without escaping it again', async ({ adminPage }) => {
+    // The Register page stores names HTML-escaped (#128), so the table shows "O&#039;Brien"; the
+    // export must not add another level ("O&amp;#039;Brien")
+    const participant = await registerParticipant(adminPage, project.pid, { firstName: "O'Brien", lastName: 'Smith & Jones' });
+    await openLogs(adminPage);
+    await searchLogs(adminPage, participant.username);
+    const row = rowsWithMessage(adminPage, 'PARTICIPANT');
+    const shown = { fname: await cell(row, 'fname').innerText(), lname: await cell(row, 'lname').innerText() };
+    const csv = await exportLogs(adminPage, 'csv');
+    const participantLine = parseCsv(fs.readFileSync(csv.path, 'utf8')).find((r) => r[1] === 'PARTICIPANT');
+    expect(participantLine?.[LOG_COLUMNS.indexOf('fname')]).toBe(shown.fname.trim());
+    expect(participantLine?.[LOG_COLUMNS.indexOf('lname')]).toBe(shown.lname.trim());
+});
+
 test('a participant name that looks like HTML is shown as inert text in the table and the dialog', async ({ adminPage, snap }) => {
     const participant = await registerParticipant(adminPage, project.pid, {
         firstName: '<script>window.__rcproXss = 1</script>',

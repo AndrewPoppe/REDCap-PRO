@@ -140,7 +140,9 @@ $module->tt_transferToJavascriptModuleObject();
                             // A spreadsheet runs a value that starts with = + - @ (or a tab or carriage
                             // return) as a formula: export such values as text (GHSA-x248-5h7m-9wqx)
                             body: function (data) {
-                                const text = data === null || data === undefined ? '' : String(data);
+                                // First what the CSV button does by default: strip HTML, trim, decode entities
+                                const stripped = $.fn.dataTable.Buttons.stripData(data, null);
+                                const text = stripped === null || stripped === undefined ? '' : String(stripped);
                                 return /^[=+\-@\t\r]/.test(text) ? "'" + text : text;
                             }
                         }
