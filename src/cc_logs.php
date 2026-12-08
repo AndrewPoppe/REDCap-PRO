@@ -141,7 +141,15 @@ $module->tt_transferToJavascriptModuleObject();
                     {
                         extend: 'csv',
                         exportOptions: {
-                            columns: ':visible'
+                            columns: ':visible',
+                            format: {
+                                // A spreadsheet runs a value that starts with = + - @ (or a tab or carriage
+                                // return) as a formula: export such values as text (GHSA-x248-5h7m-9wqx)
+                                body: function (data) {
+                                    const text = data === null || data === undefined ? '' : String(data);
+                                    return /^[=+\-@\t\r]/.test(text) ? "'" + text : text;
+                                }
+                            }
                         },
                         customize: function (csv) {
                             logExport("csv");

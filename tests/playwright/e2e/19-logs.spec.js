@@ -591,20 +591,18 @@ test('CSV and Excel exports download the rows on screen and are themselves logge
     await snap(adminPage, 'export entries');
 });
 
-test.fixme('a CSV export neutralises values that a spreadsheet would run as a formula', async ({ adminPage }) => {
-    // Module bug: src/logs.php:132-141
-    // Expected: a participant name such as "=1+1" is exported so that Excel or LibreOffice treat it as
-    // text (for example prefixed with an apostrophe), as OWASP recommends against CSV injection.
-    // Actual: the CSV button (src/logs.php:132-141, DataTables Buttons defaults) writes the value as is,
-    // "=1+1", so opening the export in a spreadsheet evaluates it. Same for values starting with +, - or @.
+test('a CSV export neutralises values that a spreadsheet would run as a formula', async ({ adminPage }) => {
+    // A participant name such as "=1+1" is exported so that Excel or LibreOffice treat it as text,
+    // prefixed with an apostrophe as OWASP recommends against CSV injection (GHSA-x248-5h7m-9wqx)
     const participant = await registerParticipant(adminPage, project.pid, { firstName: '=1+1', lastName: '@SUM(1+1)' });
     await openLogs(adminPage);
     await searchLogs(adminPage, participant.username);
     const csv = await exportLogs(adminPage, 'csv');
     const participantLine = parseCsv(fs.readFileSync(csv.path, 'utf8')).find((r) => r[1] === 'PARTICIPANT');
-    for (const column of ['fname', 'lname']) {
-        expect(participantLine?.[LOG_COLUMNS.indexOf(column)]).not.toMatch(/^[=+\-@]/);
-    }
+    expect(participantLine?.[LOG_COLUMNS.indexOf('fname')]).toBe("'=1+1");
+    expect(participantLine?.[LOG_COLUMNS.indexOf('lname')]).toBe("'@SUM(1+1)");
+    // Other values are exported unchanged
+    expect(participantLine?.[LOG_COLUMNS.indexOf('rcpro_username')]).toBe(participant.username);
 });
 
 test('a participant name that looks like HTML is shown as inert text in the table and the dialog', async ({ adminPage, snap }) => {
