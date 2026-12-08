@@ -374,6 +374,31 @@ test.describe('Participants page', () => {
         await snap(adminPage, 'name change in the logs');
     });
 
+    test('a name that would end a script string is passed to the actions as data, without running anything', async ({ adminPage, snap }) => {
+        // GHSA-w92x-3r3x-r647: the actions used to be inline onclick scripts built from the names
+        const participant = await registerParticipant(adminPage, project.pid, { firstName: 'Quinn', lastName: `Q${Date.now()}` });
+        const row = await participantRow(adminPage, participant.email);
+        const crafted = "x');window.__rcproXss=1;('";
+        await row.locator('a[title="Update Participant Name"]').click();
+        await adminPage.locator('#swal-lname').fill(crafted);
+        await swal(adminPage).getByRole('button', { name: 'Change Participant Name' }).click();
+        await expectResult(adminPage, 'success', TEXT.nameChanged);
+        await closeDialog(adminPage);
+
+        await adminPage.goto(moduleUrl('src/cc_participants'));
+        for (const title of ['Update Participant Name', 'Change Email Address', 'Deactivate Participant']) {
+            await row.locator(`a[title="${title}"]`).click();
+            await expect(swal(adminPage)).toBeVisible();
+            await expect(swal(adminPage)).not.toContainText('&#039;');
+            await swal(adminPage).locator('.swal2-cancel').click();
+            await expect(swal(adminPage)).toBeHidden();
+        }
+        await row.locator('a[title="Update Participant Name"]').click();
+        await expect(adminPage.locator('#swal-lname')).toHaveValue(crafted);
+        await snap(adminPage, 'crafted name in the dialog');
+        expect(await adminPage.evaluate(() => /** @type {any} */ (window).__rcproXss)).toBeUndefined();
+    });
+
     test('Change Email Address refuses a malformed or taken address, then changes, emails and logs the new one', async ({ adminPage, mail, snap }) => {
         const participant = await registerParticipant(adminPage, project.pid, { firstName: 'Emil', enroll: true });
         const takenEmail = otherEnrolled[0].email;

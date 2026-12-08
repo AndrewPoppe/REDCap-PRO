@@ -68,6 +68,9 @@ class ParticipantHelper
 
     public function changeName(int $rcpro_participant_id, $fname, $lname)
     {
+        // Stored HTML-escaped, like createParticipant() stores names (GHSA-w92x-3r3x-r647)
+        $fname       = \REDCap::escapeHtml($fname);
+        $lname       = \REDCap::escapeHtml($lname);
         $SQL1        = "UPDATE redcap_external_modules_log_parameters SET value = ? WHERE log_id = ? AND name = 'fname'";
         $SQL2        = "UPDATE redcap_external_modules_log_parameters SET value = ? WHERE log_id = ? AND name = 'lname'";
         $participant = $this->getParticipant($this->getUserName($rcpro_participant_id));
