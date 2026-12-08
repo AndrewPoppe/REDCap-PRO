@@ -651,14 +651,9 @@ test.describe('CSV import', () => {
         await expectNotEnrolled(page, other);
     });
 
-    // Module bug: src/enroll.php:56-62
-    // Expected: like the Enroll form (src/enroll.php:56-62), an import by staff in a DAG enrolls into
-    // their DAG (README: "If you are assigned to a DAG yourself, you can only assign participants to
-    // that DAG"). Actual: without a dag column CsvEnrollImport::contentsValid() never calls checkDag()
-    // (src/classes/CsvEnrollImport.php:81-85) and import() enrolls with project_dag 0
-    // (src/classes/CsvEnrollImport.php:169), so the participant is in no DAG and the importing staff
-    // member cannot see them on Manage Participants.
-    test.fixme('staff in a DAG importing a file without a dag column enroll the participants into their own DAG', async ({ userPage, adminPage }) => {
+    // Like the Enroll form, an import by staff in a DAG enrolls into their DAG (README: "If you are
+    // assigned to a DAG yourself, you can only assign participants to that DAG"; GHSA-g862-pv95-2rgw)
+    test('staff in a DAG importing a file without a dag column enroll the participants into their own DAG', async ({ userPage, adminPage }) => {
         const participant = await registerParticipant(adminPage, otherProject.pid, { firstName: 'Csvnodagcol' });
         const page = await userPage(STAFF.dagUser);
         await openEnrollPage(page);

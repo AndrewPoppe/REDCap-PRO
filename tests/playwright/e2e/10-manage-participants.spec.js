@@ -633,18 +633,15 @@ test.describe('role and DAG checks of the form handler', () => {
         await mail.waitForEmail({ to: inDag1.email, subject: SUBJECT.ACCOUNT });
     });
 
-    test.fixme('a staff user in DAG 1 cannot move a participant out of DAG 1 with a crafted request', async ({ userPage, adminPage, snap }) => {
-        // Module bug: src/manage.php:161-197
-        // Expected: a staff user restricted to DAG 1 (who gets no DAG selector) is refused when
-        // posting toSwitchDag, as for every other action. Actual: switchDAG() in src/manage.php:161-197
-        // checks only role >= 2, so the participant is moved to DAG 2 and leaves the user's own view.
+    test('a staff user in DAG 1 cannot move a participant out of DAG 1 with a crafted request', async ({ userPage, adminPage, snap }) => {
+        // A staff user restricted to DAG 1 gets no DAG selector, and a crafted toSwitchDag is refused (GHSA-m2pq-vp37-qp4w)
         const participant = await registerParticipant(adminPage, project.pid, { enroll: true, dag: 'DAG 1' });
         const page = await userPage(STAFF.dagUser);
         await openManagePage(page);
         const id = await participantIdOf(page, participant);
 
         await submitManageForm(page, { toSwitchDag: id, newDag: String(project.dags.dag_2) });
-        await expectResult(page, TEXT.noPermission);
+        await expectResult(page, TEXT.wrongDag);
         await snap(page, 'switch refused');
 
         await showParticipant(adminPage, participant);

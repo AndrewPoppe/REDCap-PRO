@@ -158,6 +158,20 @@ function changeEmail(int $rcpro_participant_id, string $newEmail)
     return [ $function, false, $icon, $title ];
 }
 
+/**
+ * Whether the current user may put a participant in this DAG: a user who is assigned to a DAG
+ * may only use that DAG, as on the Enroll page
+ *
+ * @param string $newDAG group_id, or "" for no DAG
+ * @return bool
+ */
+function userMayAssignDag(string $newDAG) : bool
+{
+    global $module, $dagHelper;
+    $user_dag = $dagHelper->getCurrentDag($module->safeGetUsername(), $module->framework->getProjectId());
+    return empty($user_dag) || $newDAG === (string) $user_dag;
+}
+
 function switchDAG(int $rcpro_participant_id, ?string $newDAG)
 {
     global $role, $module, $project_dags, $rcpro_project_id, $no_permission, $dagHelper, $participantHelper, $projectHelper;
@@ -172,6 +186,12 @@ function switchDAG(int $rcpro_participant_id, ?string $newDAG)
     // Check new DAG
     elseif ( !isset($newDAG) || !in_array($newDAG, array_keys($project_dags)) ) {
         $title = $module->tt("project_manage_participants_invalid_dag");
+        $icon  = "error";
+    }
+
+    // A user who is in a DAG can only assign participants to that DAG
+    elseif ( !userMayAssignDag($newDAG) ) {
+        $title = $module->tt("project_manage_participants_error_wrong_dag");
         $icon  = "error";
     } else {
         $newDAG  = $newDAG === "" ? NULL : $newDAG;
