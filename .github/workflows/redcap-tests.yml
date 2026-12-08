@@ -157,27 +157,41 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
 
-      # Only Chromium is used (playwright.config.js). A stalled download is stopped after
-      # 4 minutes and tried once more; with a cache hit only the system packages are installed
-      - name: Install Playwright Browsers
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      # Only Chromium is used (playwright.config.js). Not needed with a cache hit
+      - name: Install Playwright browser
+        id: browser
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.browser-cache.outputs.cache-hit != 'true' }}
         timeout-minutes: 12
         working-directory: ./module_src/tests/playwright
         run: |
-          if [ "${{ steps.browser-cache.outputs.cache-hit }}" = "true" ]; then
-            npx playwright install-deps chromium
-          else
-            timeout 240 npx playwright install --with-deps chromium \
-              || { echo "::warning::Playwright browser install failed or stalled; trying again"; timeout 360 npx playwright install --with-deps chromium; }
-          fi
+          timeout 300 npx playwright install chromium \
+            || { echo "::warning::Playwright browser download failed or stalled; trying again"; timeout 300 npx playwright install chromium; }
 
       # Saved straight away, so a later test failure does not stop the cache from being written
       - name: Save Playwright browsers
-        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.browser-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      # The system packages the browser needs, from the Ubuntu mirror. A stalled mirror used
+      # to hang this step: apt now gives up on a slow download and retries, waits for the
+      # package lock, and an apt-get left over from a stopped attempt is ended before a retry
+      - name: Install browser system packages
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 15
+        working-directory: ./module_src/tests/playwright
+        run: |
+          printf '%s\n' 'Acquire::http::Timeout "20";' 'Acquire::https::Timeout "20";' 'Acquire::Retries "5";' 'DPkg::Lock::Timeout "120";' \
+            | sudo tee /etc/apt/apt.conf.d/99-ci-timeouts > /dev/null
+          for attempt in 1 2 3; do
+            timeout 240 npx playwright install-deps chromium && exit 0
+            echo "::warning::Installing the browser's system packages failed or stalled (attempt $attempt)"
+            sudo pkill -x apt-get || true
+            sleep 10
+          done
+          exit 1
 
       # Runs even when the unit tests failed, so that one run reports on both. Playwright
       # stops itself after 60 minutes (globalTimeout); the step timeout below the job's
