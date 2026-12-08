@@ -236,12 +236,8 @@ test.describe('Switches', () => {
         await snap(page, 'login page without create one');
     });
 
-    // Module bug: src/login.php:264
-    // Expected: with self-registration off, the create-account page refuses to create an account
-    // (as the login page hides the link). Actual: src/create-account.php never calls
-    // shouldAllowSelfRegistration() (the only check is the link at src/login.php:264), so a
-    // participant who opens the URL after visiting a survey gets the form and an account.
-    test.fixme('with self-registration off, opening the create-account page directly is refused', async ({ adminPage, participantPage: page, snap }) => {
+    // The setting does not only hide the link on the login page (GHSA-fwpv-wrwj-j3wr)
+    test('with self-registration off, opening the create-account page directly is refused', async ({ adminPage, participantPage: page, snap }) => {
         await saveModuleSettings(adminPage, null, { 'allow-self-registration-system': false });
         await page.goto(closedProject.surveyUrl);
         await expect(page.locator('h2.title')).toHaveText('Login');
@@ -456,11 +452,9 @@ test.describe('Auto-enrollment in further projects', () => {
         await expect(await moduleLogRows(adminPage, secondAutoEnrollProject.pid, 'Participant not enrolled', 'Participant not enrolled')).not.toHaveCount(0);
     });
 
-    // Module bug: REDCapPRO.php:401-404
-    // Expected: a deactivated participant is not enrolled through the self-registration form either,
-    // as at survey access (REDCapPRO.php:401-404). Actual: src/create-account.php:87-103 enrolls the
-    // existing participant whenever auto-enrollment is on, without checking that they are active.
-    test.fixme('a deactivated participant who submits the self-registration form is not auto-enrolled', async ({ adminPage, participantPage: page }) => {
+    // A deactivated participant is not enrolled through the self-registration form either, as at
+    // survey access (GHSA-74v2-vgww-4gf5)
+    test('a deactivated participant who submits the self-registration form is not auto-enrolled', async ({ adminPage, participantPage: page }) => {
         const participant = await createParticipant(adminPage, selfRegProject.pid, { firstName: 'Dora', lastName: 'Deactivated' });
         await deactivate(adminPage, participant.email);
         await openCreateAccount(page, secondAutoEnrollProject);
