@@ -112,6 +112,29 @@ class Auth
         \Session::deletecookie($this->SESSION_NAME);
     }
 
+    /**
+     * Reads this browser's REDCapPRO session without starting it
+     *
+     * On a survey page, REDCap's survey session has to stay the active session until REDCap
+     * has processed the request, so the REDCapPRO session is read from REDCap's session table.
+     *
+     * @return array The session's values, or an empty array if there is no session or it cannot be read
+     */
+    public function get_session_values_without_starting() : array
+    {
+        $session_id = $_COOKIE[$this->SESSION_NAME] ?? null;
+        if ( !is_string($session_id) || $session_id === "" ) {
+            return [];
+        }
+        try {
+            $data   = \Session::getData($session_id);
+            $values = is_string($data) && $data !== "" ? \Session::unserialize($data) : [];
+        } catch ( \Throwable $e ) {
+            return [];
+        }
+        return is_array($values) ? $values : [];
+    }
+
     // --- THESE DEAL WITH SESSION VALUES --- \\
 
     // REDCap Session

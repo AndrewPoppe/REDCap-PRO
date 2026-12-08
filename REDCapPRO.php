@@ -22,6 +22,7 @@ require_once "src/classes/ProjectHelper.php";
 require_once "src/classes/ProjectSettings.php";
 require_once "src/classes/Recaptcha.php";
 require_once "src/classes/REDCapProException.php";
+require_once "src/classes/SurveySubmissionGuard.php";
 require_once "src/classes/SurveyUsernameTag.php";
 require_once "src/classes/UI.php";
 /**
@@ -205,10 +206,28 @@ class REDCapPRO extends AbstractExternalModule
 
     public function redcap_every_page_before_render($project_id)
     {
-        // Survey submission - @RCPRO-SURVEY-USERNAME fields must get the participant's username
-        if ( isset($project_id) && defined("PAGE") && PAGE === "surveys/index.php" && !empty($_POST) ) {
-            $surveyUsernameTag = new SurveyUsernameTag($this, $project_id);
-            $surveyUsernameTag->enforceSubmittedValues();
+        // Survey submission - only a logged-in participant may submit, and @RCPRO-SURVEY-USERNAME
+        // fields must get that participant's username. REDCap saves the submission before
+        // redcap_survey_page_top, so it has to be checked here.
+        if ( SurveySubmissionGuard::isSurveySubmission($project_id) ) {
+            try {
+                $guard  = new SurveySubmissionGuard($this, (int) $project_id);
+                $result = $guard->check();
+                if ( $result["status"] === SurveySubmissionGuard::ALLOWED && $result["needs_enrollment"] ) {
+                    $result = $guard->enroll($result);
+                }
+                if ( $result["status"] !== SurveySubmissionGuard::ALLOWED ) {
+                    $guard->refuse($result);
+                    return;
+                }
+                $surveyUsernameTag = new SurveyUsernameTag($this, $project_id);
+                $surveyUsernameTag->enforceSubmittedValues($result["username"]);
+            } catch ( \Throwable $e ) {
+                // Never let REDCap save a submission that could not be checked
+                $this->logError("Error checking a survey submission", $e);
+                $this->exitAfterHook();
+                return;
+            }
         }
 
         // The External Modules "Import Settings" feature only needs Design rights and replaces all of this
@@ -384,6 +403,7 @@ class REDCapPRO extends AbstractExternalModule
             // Check MFA Token
             if ( $settings->mfaEnabled((int) $project_id) && !$auth->is_mfa_verified() ) {
                 header("location: " . $this->framework->getUrl("src/mfa.php", true));
+                $this->exitAfterHook();
                 return;
             }
 
@@ -413,15 +433,7 @@ class REDCapPRO extends AbstractExternalModule
                     "response_id"          => $response_id,
                     "repeat_instance"      => $repeat_instance
                 ]);
-                $ui->ShowParticipantHeader($this->tt("not_enrolled_title"));
-                echo "<p style='text-align:center;'>" . $this->tt("not_enrolled_message1") . "<br>";
-                $study_contact = $this->getContactPerson($this->tt("not_enrolled_subject"));
-                echo $this->tt("not_enrolled_message2");
-                if ( isset($study_contact["info"]) ) {
-                    echo "<br>" . $study_contact["info"];
-                }
-                echo "</p>";
-                $ui->EndParticipantPage();
+                $this->showNotEnrolledPage();
                 $this->exitAfterHook();
                 return;
             }
@@ -444,15 +456,7 @@ class REDCapPRO extends AbstractExternalModule
                         "error_code"           => $e->getCode(),
                         "error_message"        => $e->getMessage()
                     ]);
-                    $ui->ShowParticipantHeader($this->tt("enrollment_failed_title"));
-                    echo "<p style='text-align:center;'>" . $this->tt("enrollment_failed_message1") . "<br>";
-                    $study_contact = $this->getContactPerson($this->tt("wrong_dag_subject"));
-                    echo $this->tt("not_enrolled_message2");
-                    if ( isset($study_contact["info"]) ) {
-                        echo "<br>" . $study_contact["info"];
-                    }
-                    echo "</p>";
-                    $ui->EndParticipantPage();
+                    $this->showEnrollmentFailedPage();
                     $this->exitAfterHook();
                     return;
                 }
@@ -580,6 +584,44 @@ class REDCapPRO extends AbstractExternalModule
             $this->exitAfterHook();
             return;
         }
+    }
+
+    /**
+     * Shows the page that tells a logged-in participant they are not enrolled in this study
+     *
+     * @return void
+     */
+    public function showNotEnrolledPage() : void
+    {
+        $ui = new UI($this);
+        $ui->ShowParticipantHeader($this->tt("not_enrolled_title"));
+        echo "<p style='text-align:center;'>" . $this->tt("not_enrolled_message1") . "<br>";
+        $study_contact = $this->getContactPerson($this->tt("not_enrolled_subject"));
+        echo $this->tt("not_enrolled_message2");
+        if ( isset($study_contact["info"]) ) {
+            echo "<br>" . $study_contact["info"];
+        }
+        echo "</p>";
+        $ui->EndParticipantPage();
+    }
+
+    /**
+     * Shows the page that tells a logged-in participant that their automatic enrollment failed
+     *
+     * @return void
+     */
+    public function showEnrollmentFailedPage() : void
+    {
+        $ui = new UI($this);
+        $ui->ShowParticipantHeader($this->tt("enrollment_failed_title"));
+        echo "<p style='text-align:center;'>" . $this->tt("enrollment_failed_message1") . "<br>";
+        $study_contact = $this->getContactPerson($this->tt("wrong_dag_subject"));
+        echo $this->tt("not_enrolled_message2");
+        if ( isset($study_contact["info"]) ) {
+            echo "<br>" . $study_contact["info"];
+        }
+        echo "</p>";
+        $ui->EndParticipantPage();
     }
 
     public function redcap_data_entry_form($project_id, $record, $instrument, $event_id, $group_id, $repeat_instance = 1)

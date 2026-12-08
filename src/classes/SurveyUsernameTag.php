@@ -94,20 +94,34 @@ class SurveyUsernameTag
      * Call this on a survey page before REDCap processes the submission, while
      * REDCap's survey session is still the active session
      *
+     * @param string|null $username The participant's username (default: the one in REDCap's survey session)
+     *
      * @return void
      */
-    function enforceSubmittedValues()
+    function enforceSubmittedValues(?string $username = null)
     {
-        $fields = array_intersect($this->getFields(), array_keys($_POST));
+        // REDCap's Survey Login (and CAPTCHA) step carries the answers in __survey_admission_pending
+        // and makes them the submission once the login has passed, later in the same request
+        $pending = isset($_POST["__survey_admission_pending"]) && is_array($_POST["__survey_admission_pending"]);
+        $keys    = array_keys($_POST);
+        if ( $pending ) {
+            $keys = array_merge($keys, array_keys($_POST["__survey_admission_pending"]));
+        }
+        $fields = array_intersect($this->getFields(), $keys);
         if ( empty($fields) ) {
             return;
         }
-        $username = $this->getSurveyParticipantUsername();
+        $username ??= $this->getSurveyParticipantUsername();
         if ( empty($username) ) {
             return;
         }
         foreach ( $fields as $field ) {
-            $_POST[$field] = $username;
+            if ( array_key_exists($field, $_POST) ) {
+                $_POST[$field] = $username;
+            }
+            if ( $pending && array_key_exists($field, $_POST["__survey_admission_pending"]) ) {
+                $_POST["__survey_admission_pending"][$field] = $username;
+            }
         }
     }
 
