@@ -1,0 +1,26 @@
+# Compose override for the redcap-docker testing container
+# (https://github.com/AndrewPoppe/redcap-docker/tree/main/testing_container).
+# Adds a Mailpit container and points REDCap's sendmail (msmtp) at it, so that
+# every email REDCap-PRO sends can be read by the tests through Mailpit's API
+# (http://localhost:8025/api/v1/messages) instead of being delivered anywhere.
+services:
+  redcap:
+    environment:
+      MSMTP_host: mailpit
+      MSMTP_port: 1025
+      MSMTP_auth: "off"
+      MSMTP_tls: "off"
+      MSMTP_tls_starttls: "off"
+      MSMTP_from: redcap@example.org
+    depends_on:
+      mailpit:
+        condition: service_started
+  mailpit:
+    image: axllent/mailpit
+    restart: always
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+      MP_MAX_MESSAGES: 5000
+    ports:
+      - "8025:8025"

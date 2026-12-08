@@ -1,11 +1,14 @@
 {
-  "devDependencies": {
-    "@playwright/test": "^1.58",
-    "csv": "^6.3.11",
-    "mouse-helper": "^1.0.7",
-    "playwright": "^1.55",
-    "semver": "^7.7.2",
-    "sharp": "^0.35.5"
+  "name": "redcap-pro-e2e",
+  "private": true,
+  "description": "Playwright end-to-end tests for the REDCap-PRO external module",
+  "scripts": {
+    "test": "playwright test",
+    "report": "playwright show-report"
   },
-  "scripts": {}
+  "devDependencies": {
+    "@playwright/test": "~1.58.1",
+    "jsqr": "^1.4.0",
+    "pngjs": "^7.0.0"
+  }
 }
