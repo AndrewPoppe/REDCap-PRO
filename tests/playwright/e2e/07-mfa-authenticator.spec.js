@@ -20,9 +20,8 @@ const {
     submitMfaCode,
     moduleLogRows,
 } = require('../fixtures/rcpro');
-const { moduleUrl, storageStatePath, getModuleSettings, saveModuleSettings } = require('../fixtures/redcap');
+const { moduleUrl, getModuleSettings, saveModuleSettings, asAdmin } = require('../fixtures/redcap');
 const { totp, secondsLeftInStep } = require('../fixtures/totp');
-const { config } = require('../fixtures/config');
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('../fixtures/rcpro').Participant} Participant */
@@ -59,21 +58,6 @@ const BASELINE = { 'mfa-system': true, 'mfa-authenticator-app-system': true, 'mf
 let project;
 /** @type {Record<string, any>} the values of SYSTEM_SETTINGS before this file ran */
 let originalSystemSettings;
-
-/**
- * @template T
- * @param {import('@playwright/test').Browser} browser
- * @param {(adminPage: Page) => Promise<T>} run
- * @returns {Promise<T>}
- */
-async function asAdmin(browser, run) {
-    const context = await browser.newContext({ storageState: storageStatePath(config.users.admin.username) });
-    try {
-        return await run(await context.newPage());
-    } finally {
-        await context.close();
-    }
-}
 
 test.beforeAll(async ({ browser }) => {
     await asAdmin(browser, async (adminPage) => {
@@ -371,11 +355,13 @@ test.describe('first-time setup and later logins', () => {
         await submitMfaCode(appPanel(next), await appCode(secret));
         await expectSurvey(next, participant);
 
+        // The code email of the previous login has arrived (waitForMfaCode above); clear it
+        // so that a code sent for this login cannot be confused with it
+        await mail.deleteTo(participant.email);
         const third = await newParticipantPage();
-        const thirdSince = Date.now();
         await loginToMfaPage(third, participant);
         await expect(appPanel(third)).toBeVisible();
-        await mail.expectNoEmail({ to: participant.email, subject: SUBJECT.MFA_CODE, since: thirdSince }, 1000);
+        await mail.expectNoEmail({ to: participant.email, subject: SUBJECT.MFA_CODE }, 1000);
     });
 });
 

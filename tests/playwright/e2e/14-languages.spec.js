@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { test, expect } = require('../fixtures/test');
 const { createTestProject, createParticipant, uniqueEmail, unique, swal, USERNAME_PATTERN } = require('../fixtures/rcpro');
-const { moduleUrl, versionUrl, storageStatePath, getModuleSettings, saveModuleSettings, csrfToken } = require('../fixtures/redcap');
+const { moduleUrl, versionUrl, getModuleSettings, saveModuleSettings, csrfToken, asAdmin } = require('../fixtures/redcap');
 const { config } = require('../fixtures/config');
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -43,28 +43,25 @@ const BASELINE = {
     'allow-custom-logo-system': true,
 };
 
+/**
+ * The repeatable "custom system language" settings. No spec needs one to exist, so they
+ * are cleared before this file runs: a run that stopped halfway can leave one behind,
+ * pointing at an uploaded file that no longer exists, and every later save of the system
+ * settings then fails.
+ */
+const NO_CUSTOM_SYSTEM_LANGUAGE = Object.fromEntries(
+    ['add-language', 'language-code', 'language-file', 'language-direction', 'language-active'].map((key) => [key, ''])
+);
+
 /** @type {Record<string, any>} */
 let originalSystemSettings;
-
-/**
- * @param {import('@playwright/test').Browser} browser
- * @param {(page: Page) => Promise<any>} action
- */
-async function asAdmin(browser, action) {
-    const context = await browser.newContext({ storageState: storageStatePath(config.users.admin.username) });
-    try {
-        return await action(await context.newPage());
-    } finally {
-        await context.close();
-    }
-}
 
 test.beforeAll(async ({ browser }) => {
     await asAdmin(browser, async (adminPage) => {
         const saved = await getModuleSettings(adminPage, null);
         // An empty value removes a setting again that was not set before
         originalSystemSettings = Object.fromEntries(Object.keys(BASELINE).map((key) => [key, saved[key] ?? '']));
-        await saveModuleSettings(adminPage, null, BASELINE);
+        await saveModuleSettings(adminPage, null, { ...BASELINE, ...NO_CUSTOM_SYSTEM_LANGUAGE });
     });
 });
 
@@ -784,7 +781,7 @@ test.describe('custom languages', () => {
         await snap(participantPage, 'login page in the imported language');
     });
 
-    // Module bug (B-4 in the feature map): rcpro_module.parseINIString (src/settings.php:691-710)
+    // Module bug: rcpro_module.parseINIString (src/settings.php:691-710)
     // keeps the double quotes around each value, and the editor writes the value unescaped
     // into value="..." (src/settings.php:920), so a quoted value - the format of the module's
     // own .ini downloads and of the files in lang/ - shows up as an empty field.
@@ -943,7 +940,11 @@ test.describe('system language settings', () => {
         try {
             await action();
         } finally {
-            await saveModuleSettings(adminPage, null, original);
+            await saveModuleSettings(adminPage, null, original).catch(async (error) => {
+                // Do not leave a custom system language behind for the rest of the suite
+                await saveModuleSettings(adminPage, null, NO_CUSTOM_SYSTEM_LANGUAGE);
+                throw error;
+            });
         }
     }
 

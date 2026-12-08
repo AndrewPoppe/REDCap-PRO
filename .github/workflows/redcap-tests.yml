@@ -150,10 +150,13 @@ jobs:
         working-directory: ./module_src/tests/playwright
         run: npx playwright install --with-deps chromium
 
-      # Runs even when the unit tests failed, so that one run reports on both
+      # Runs even when the unit tests failed, so that one run reports on both. Playwright
+      # stops itself after 60 minutes (globalTimeout); the step timeout below the job's
+      # makes the step fail rather than the job be cancelled, so the report is still uploaded
       - name: Run end-to-end tests (Playwright)
         id: e2e
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 65
         working-directory: ./module_src/tests/playwright
         env:
           REDCAP_URL: http://localhost

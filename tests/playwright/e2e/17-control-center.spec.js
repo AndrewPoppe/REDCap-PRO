@@ -8,7 +8,7 @@
  */
 const { test, expect } = require('../fixtures/test');
 const { config } = require('../fixtures/config');
-const { moduleUrl, versionUrl, csrfToken, storageStatePath } = require('../fixtures/redcap');
+const { moduleUrl, versionUrl, csrfToken, asAdmin } = require('../fixtures/redcap');
 const {
     ROLE,
     SUBJECT,
@@ -53,21 +53,6 @@ let otherProject;
 /** Participants enrolled in otherProject, without a password; no test changes them */
 /** @type {Participant[]} */
 let otherEnrolled;
-
-/**
- * @template T
- * @param {import('@playwright/test').Browser} browser
- * @param {(adminPage: Page) => Promise<T>} run
- * @returns {Promise<T>}
- */
-async function asAdmin(browser, run) {
-    const context = await browser.newContext({ storageState: storageStatePath(config.users.admin.username) });
-    try {
-        return await run(await context.newPage());
-    } finally {
-        await context.close();
-    }
-}
 
 /**
  * Call one of the module's AJAX actions through the JavaScript module object of the loaded page
@@ -512,6 +497,7 @@ test.describe('Participants page', () => {
             await expect(logs).toHaveCount(2);
         });
 
+        // Module bug: src/cc_participants.php:257
         // Expected: the confirmation asks "Are you sure you want to deactivate Fay ...?" (cc_participants_confirm).
         // Actual: the title is empty, because cc_participants.php:257 asks for the language key
         // cc_participants_toggle_active_status, which no lang/*.ini file defines.

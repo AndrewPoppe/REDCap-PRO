@@ -8,7 +8,7 @@
 const fs = require('fs');
 const { test, expect } = require('../fixtures/test');
 const { config } = require('../fixtures/config');
-const { moduleUrl, storageStatePath } = require('../fixtures/redcap');
+const { moduleUrl, asAdmin } = require('../fixtures/redcap');
 const {
     ROLE,
     SUBJECT,
@@ -72,22 +72,6 @@ let seeded;
 /** Registered in `otherProject` only */
 /** @type {Participant} */
 let foreign;
-
-/**
- * Run setup steps as the REDCap administrator outside a test (in beforeAll)
- * @template T
- * @param {import('@playwright/test').Browser} browser
- * @param {(adminPage: Page) => Promise<T>} run
- * @returns {Promise<T>}
- */
-async function asAdmin(browser, run) {
-    const context = await browser.newContext({ storageState: storageStatePath(STAFF.admin) });
-    try {
-        return await run(await context.newPage());
-    } finally {
-        await context.close();
-    }
-}
 
 /**
  * Wait for the page's next `getLogs` call that matches, and return its JSON body
@@ -608,6 +592,7 @@ test('CSV and Excel exports download the rows on screen and are themselves logge
 });
 
 test.fixme('a CSV export neutralises values that a spreadsheet would run as a formula', async ({ adminPage }) => {
+    // Module bug: src/logs.php:132-141
     // Expected: a participant name such as "=1+1" is exported so that Excel or LibreOffice treat it as
     // text (for example prefixed with an apostrophe), as OWASP recommends against CSV injection.
     // Actual: the CSV button (src/logs.php:132-141, DataTables Buttons defaults) writes the value as is,

@@ -415,6 +415,7 @@ test.describe('enrolling a participant', () => {
         await expectNotEnrolled(page, participant);
     });
 
+    // Module bug: src/enroll.php:44-66
     // Expected: a crafted form post with a participant ID that does not exist is refused (error
     // dialog, no enrollment). Actual: src/enroll.php:44-66 never checks that the ID belongs to a
     // participant; ParticipantHelper::isParticipantActive() returns true when no row is found
@@ -650,6 +651,7 @@ test.describe('CSV import', () => {
         await expectNotEnrolled(page, other);
     });
 
+    // Module bug: src/enroll.php:56-62
     // Expected: like the Enroll form (src/enroll.php:56-62), an import by staff in a DAG enrolls into
     // their DAG (README: "If you are assigned to a DAG yourself, you can only assign participants to
     // that DAG"). Actual: without a dag column CsvEnrollImport::contentsValid() never calls checkDag()
@@ -665,6 +667,7 @@ test.describe('CSV import', () => {
         await expect((await manageRow(page, participant)).locator('td').last()).toHaveText('DAG 1');
     });
 
+    // Module bug: src/classes/CsvEnrollImport.php:172-179
     // Expected: a file with a participant who is already enrolled is reported as an error (at the
     // preview, or after Confirm). Actual: the preview accepts the row; import() logs "Error enrolling
     // participant via CSV" and returns result false (src/classes/CsvEnrollImport.php:172-179), but

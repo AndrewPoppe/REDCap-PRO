@@ -20,7 +20,7 @@ const {
     submitMfaCode,
     moduleLogRows,
 } = require('../fixtures/rcpro');
-const { moduleUrl, storageStatePath, getModuleSettings, saveModuleSettings } = require('../fixtures/redcap');
+const { moduleUrl, getModuleSettings, saveModuleSettings, asAdmin } = require('../fixtures/redcap');
 const { config } = require('../fixtures/config');
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -47,21 +47,6 @@ const SYSTEM_SETTINGS = ['mfa-system', 'mfa-authenticator-app-system', 'mfa-requ
 let project;
 /** @type {Record<string, any>} the values of SYSTEM_SETTINGS before this file ran */
 let originalSystemSettings;
-
-/**
- * @template T
- * @param {import('@playwright/test').Browser} browser
- * @param {(adminPage: Page) => Promise<T>} run
- * @returns {Promise<T>}
- */
-async function asAdmin(browser, run) {
-    const context = await browser.newContext({ storageState: storageStatePath(config.users.admin.username) });
-    try {
-        return await run(await context.newPage());
-    } finally {
-        await context.close();
-    }
-}
 
 /** The settings every test in this file starts from: MFA allowed, authenticator apps not */
 const BASELINE = { 'mfa-system': true, 'mfa-authenticator-app-system': false, 'mfa-require-admin': false };
@@ -247,12 +232,23 @@ test.describe('the security code email', () => {
         const panel = emailPanel(participantPage);
         const input = panel.locator('input[name="mfa_token"]');
 
+        // The page sets the feedback text on every submit, so only the missing POST shows
+        // that the browser stopped the form
+        let posts = 0;
+        const onRequest = (/** @type {import('@playwright/test').Request} */ request) => {
+            if (request.method() === 'POST' && request.url().includes('src%2Fmfa')) posts++;
+        };
+        participantPage.on('request', onRequest);
         for (const value of ['12345', 'abcdef', '']) {
             await input.fill(value);
             await panel.locator('button[type="submit"]').click();
+            expect(await input.evaluate((el) => /** @type {HTMLInputElement} */ (el).validity.valid)).toBe(false);
+            await expect(panel.locator('form')).toHaveClass(/was-validated/);
             await expect(feedback(participantPage)).toHaveText(TEXT.mustBe6Digits);
             await expect(feedback(participantPage)).toBeVisible();
         }
+        participantPage.off('request', onRequest);
+        expect(posts).toBe(0);
         await snap(participantPage, 'malformed code blocked in the browser');
 
         // Sent without the page's own checks, the server treats a malformed code as a wrong one

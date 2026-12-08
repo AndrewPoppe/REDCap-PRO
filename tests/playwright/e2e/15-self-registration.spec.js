@@ -236,6 +236,7 @@ test.describe('Switches', () => {
         await snap(page, 'login page without create one');
     });
 
+    // Module bug: src/login.php:264
     // Expected: with self-registration off, the create-account page refuses to create an account
     // (as the login page hides the link). Actual: src/create-account.php never calls
     // shouldAllowSelfRegistration() (the only check is the link at src/login.php:264), so a
@@ -368,6 +369,9 @@ test.describe('Registering', () => {
 
     test('registering with an email address that already has an account shows the same confirmation and sends a password reset email instead', async ({ adminPage, participantPage: page, mail, snap }) => {
         const existing = await createParticipant(adminPage, selfRegProject.pid, { firstName: 'Ella', lastName: 'Existing' });
+        // Clear the account email of the setup so that only the reply to the registration is counted
+        await mail.waitForEmail({ to: existing.email, subject: SUBJECT.ACCOUNT });
+        await mail.deleteTo(existing.email);
         const since = Date.now();
         await openCreateAccount(page, selfRegProject);
         await submitCreateAccount(page, { firstName: 'Someone', lastName: 'Else', email: existing.email });
@@ -383,7 +387,7 @@ test.describe('Registering', () => {
         expect(message.text).not.toContain('Someone');
         expect(message.links.some((href) => href.includes('page=src%2Freset-password') && /[?&]t=[0-9a-f]+/.test(href))).toBe(true);
         expect(message.links.some((href) => href.includes('create-password'))).toBe(false);
-        expect(await mail.list({ to: existing.email, since })).toHaveLength(1);
+        expect(await mail.list({ to: existing.email })).toHaveLength(1);
 
         // The existing account is unchanged: same name on Manage Participants, password still works
         await expect(await manageRow(adminPage, selfRegProject, existing.username)).toContainText('Existing');
@@ -411,6 +415,7 @@ test.describe('Auto-enrollment in further projects', () => {
         await expect(await moduleLogRows(adminPage, secondAutoEnrollProject.pid, participant.username, 'Enrolled Participant')).toHaveCount(1);
     });
 
+    // Module bug: src/create-account.php:104-107
     // Expected: the study team is told about every automatic enrollment ("Email address to notify
     // when new participants are auto-enrolled"). Actual: only src/create-account.php:104-107 sends
     // the notification; the auto-enrollment at survey access (REDCapPRO.php:428-432) sends none.
@@ -451,6 +456,7 @@ test.describe('Auto-enrollment in further projects', () => {
         await expect(await moduleLogRows(adminPage, secondAutoEnrollProject.pid, 'Participant not enrolled', 'Participant not enrolled')).not.toHaveCount(0);
     });
 
+    // Module bug: REDCapPRO.php:401-404
     // Expected: a deactivated participant is not enrolled through the self-registration form either,
     // as at survey access (REDCapPRO.php:401-404). Actual: src/create-account.php:87-103 enrolls the
     // existing participant whenever auto-enrollment is on, without checking that they are active.

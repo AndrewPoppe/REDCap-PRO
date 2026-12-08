@@ -15,6 +15,7 @@ const {
     swal,
     unique,
     uniqueEmail,
+    moduleLogRows,
 } = require('../fixtures/rcpro');
 const { moduleUrl, storageStatePath, csrfToken, versionUrl } = require('../fixtures/redcap');
 
@@ -147,21 +148,6 @@ async function manageRows(page, pid, search) {
 async function expectNotOnManagePage(page, pid, search) {
     await manageRows(page, pid, search);
     await expect(page.locator('#RCPRO_TABLE tbody tr')).toHaveText([/No matching results found|No results found in this project/]);
-}
-
-/**
- * Open the project's Logs page, search it, and return the rows with the given message
- * @param {Page} page
- * @param {number} pid
- * @param {string} search
- * @param {string} message
- */
-async function moduleLogRows(page, pid, search, message) {
-    await page.goto(moduleUrl('src/logs', { pid }));
-    await page.getByPlaceholder('Search...').fill(search);
-    // The search is sent to the server after a delay; the table says when it has been applied
-    await expect(page.getByText('filtered from')).toBeVisible();
-    return page.locator('#RCPRO_TABLE tbody tr').filter({ has: page.getByRole('cell', { name: message, exact: true }) });
 }
 
 /**
@@ -299,6 +285,7 @@ test.describe('form validation', () => {
         await snap(page, 'manage page');
     });
 
+    // Module bug: src/register.php:75
     // Expected: the account email greets "Hello Zoë-Ångström O'Brien & <b>Sons</b> "Jr"," and Manage
     // shows that last name. Actual: both show "O&#039;Brien &amp; &lt;b&gt;Sons&lt;/b&gt; &quot;Jr&quot;".
     // register.php:75,81 store the names HTML-escaped; the email escapes them again in tt()
@@ -447,6 +434,7 @@ test.describe('Register and Enroll', () => {
         await snap(page, 'listed on manage in DAG 2');
     });
 
+    // Module bug: src/register.php:424
     // Expected: the prompt starts on "Unassigned", as register.php:424 asks with inputValue ''.
     // Actual: SweetAlert ignores the empty inputValue and the first DAG ("DAG 1") is preselected,
     // so a staff user who just clicks OK enrolls the participant into DAG 1.
@@ -689,6 +677,7 @@ test.describe('CSV import', () => {
         await snap(page, 'imported into own dag');
     });
 
+    // Module bug: src/classes/CsvRegisterImport.php:31-32
     // Expected: Excel's CRLF line endings work like LF. Actual: nothing happens at all, no preview and
     // no error. CsvRegisterImport::parseCsvString() (src/classes/CsvRegisterImport.php:31-32) passes
     // "\r\n" as the str_getcsv() separator, which PHP 8 rejects with a ValueError ("Argument #2

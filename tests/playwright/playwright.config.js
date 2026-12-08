@@ -15,6 +15,10 @@ module.exports = defineConfig({
     forbidOnly: !!process.env.CI,
     retries: process.env.CI ? 1 : 0,
     timeout: 120000,
+    // On CI, stop in time to write the report before the job's own time limit
+    // (redcap-tests.yml) cancels it, and give up early on a lane where most tests fail
+    globalTimeout: process.env.CI ? 60 * 60 * 1000 : undefined,
+    maxFailures: process.env.CI ? 25 : undefined,
     expect: { timeout: 15000 },
     outputDir: config.outputDir,
     reporter: process.env.CI
@@ -23,6 +27,8 @@ module.exports = defineConfig({
     use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
+        // Times shown by the module (e.g. the inactivity countdown) depend on the time zone
+        timezoneId: 'UTC',
         actionTimeout: 20000,
         navigationTimeout: 45000,
         // A screenshot of the final state of every test, plus the step screenshots the

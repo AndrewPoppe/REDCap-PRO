@@ -7,7 +7,7 @@
  */
 const { test, expect } = require('../fixtures/test');
 const { config } = require('../fixtures/config');
-const { versionUrl, moduleUrl, storageStatePath } = require('../fixtures/redcap');
+const { versionUrl, moduleUrl, asAdmin } = require('../fixtures/redcap');
 const { ROLE, unique, createTestProject, registerParticipant, swal } = require('../fixtures/rcpro');
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -42,22 +42,6 @@ let unassigned;
 let notEnrolled;
 /** @type {Participant} enrolled, then disenrolled */
 let disenrolled;
-
-/**
- * Run setup steps as the REDCap administrator outside a test (in beforeAll)
- * @template T
- * @param {import('@playwright/test').Browser} browser
- * @param {(adminPage: Page) => Promise<T>} run
- * @returns {Promise<T>}
- */
-async function asAdmin(browser, run) {
-    const context = await browser.newContext({ storageState: storageStatePath(config.users.admin.username) });
-    try {
-        return await run(await context.newPage());
-    } finally {
-        await context.close();
-    }
-}
 
 /**
  * Give the @RCPRO-EMAIL field email validation. The module fills an @RCPRO-EMAIL field only when it
@@ -333,6 +317,7 @@ test.describe('the action tag list', () => {
 
 test.describe('participant names that need escaping', () => {
     test.fixme('a participant with an apostrophe in the name is filled in as written', async ({ adminPage, snap }) => {
+        // Module bug: src/classes/ParticipantHelper.php:160-161
         // Expected: the last name field and the saved record hold "O'Brien...". Actual: they hold
         // "O&#039;Brien...": names are HTML-escaped when they are stored (ParticipantHelper.php:160-161,
         // register.php:75-81) and Instrument.php:145-155 copies the stored value into the field.

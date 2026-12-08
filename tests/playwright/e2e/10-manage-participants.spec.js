@@ -7,7 +7,7 @@
  */
 const { test, expect } = require('../fixtures/test');
 const { config } = require('../fixtures/config');
-const { moduleUrl, storageStatePath } = require('../fixtures/redcap');
+const { moduleUrl, asAdmin } = require('../fixtures/redcap');
 const {
     ROLE,
     SUBJECT,
@@ -60,22 +60,6 @@ let inDag1;
 let inDag2;
 /** @type {Participant} */
 let unassigned;
-
-/**
- * Run setup steps as the REDCap administrator outside a test (in beforeAll)
- * @template T
- * @param {import('@playwright/test').Browser} browser
- * @param {(adminPage: Page) => Promise<T>} run
- * @returns {Promise<T>}
- */
-async function asAdmin(browser, run) {
-    const context = await browser.newContext({ storageState: storageStatePath(config.users.admin.username) });
-    try {
-        return await run(await context.newPage());
-    } finally {
-        await context.close();
-    }
-}
 
 /**
  * Open the Manage Participants page and wait until the table has been filled
@@ -155,15 +139,18 @@ async function participantIdOf(page, participant) {
  * @param {Record<string, string>} fields hidden input id -> value, e.g. { toDisenroll: '12' }
  */
 async function submitManageForm(page, fields) {
-    const posted = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('src%2Fmanage'));
-    await page.evaluate((values) => {
-        /** @type {any} */ (window).clearForm();
-        for (const [id, value] of Object.entries(values)) {
-            /** @type {HTMLInputElement} */ (document.getElementById(id)).value = value;
-        }
-        /** @type {HTMLFormElement} */ (document.getElementById('manage-form')).submit();
-    }, fields);
-    await posted;
+    // Wait for the result page itself, so that the dialog of an earlier submission cannot be
+    // mistaken for the result of this one
+    await Promise.all([
+        page.waitForEvent('domcontentloaded'),
+        page.evaluate((values) => {
+            /** @type {any} */ (window).clearForm();
+            for (const [id, value] of Object.entries(values)) {
+                /** @type {HTMLInputElement} */ (document.getElementById(id)).value = value;
+            }
+            /** @type {HTMLFormElement} */ (document.getElementById('manage-form')).submit();
+        }, fields),
+    ]);
 }
 
 /**
@@ -647,6 +634,7 @@ test.describe('role and DAG checks of the form handler', () => {
     });
 
     test.fixme('a staff user in DAG 1 cannot move a participant out of DAG 1 with a crafted request', async ({ userPage, adminPage, snap }) => {
+        // Module bug: src/manage.php:161-197
         // Expected: a staff user restricted to DAG 1 (who gets no DAG selector) is refused when
         // posting toSwitchDag, as for every other action. Actual: switchDAG() in src/manage.php:161-197
         // checks only role >= 2, so the participant is moved to DAG 2 and leaves the user's own view.
@@ -664,6 +652,7 @@ test.describe('role and DAG checks of the form handler', () => {
     });
 
     test.fixme('a crafted request to change the email address to something that is not an email address is refused', async ({ adminPage, snap }) => {
+        // Module bug: src/manage.php:130-159
         // Expected: the server checks the address, as the dialog does. Actual: changeEmail() in
         // src/manage.php:130-159 only checks that no participant has the address yet, so
         // "not-an-address" is stored and the participant can no longer receive any email.

@@ -7,7 +7,7 @@
  * session never live side by side in one browser.
  */
 const { test, expect } = require('../fixtures/test');
-const { createTestProject, createParticipant, loginOnSurvey, swal } = require('../fixtures/rcpro');
+const { createTestProject, createParticipant, loginOnSurvey, swal, newParticipantContext } = require('../fixtures/rcpro');
 const { moduleUrl, versionUrl, storageStatePath, getModuleSettings, saveModuleSettings, login } = require('../fixtures/redcap');
 const { config } = require('../fixtures/config');
 
@@ -292,6 +292,25 @@ test.describe('inactivity warning', () => {
         await expect(page).toHaveURL(project.surveyUrl);
         expect(await sessionCheck(page)).toEqual({ redcap_session_active: false, redcappro_logged_in: true });
         await snap(page, 'still on the survey');
+    });
+
+    // Module bug: src/rcpro_base.js:74-75 formats the countdown through a Date in local time;
+    // offsets that are not whole hours show wrong minutes.
+    // Expected: 88 seconds before the logout the warning says 1:28, in any time zone.
+    // Actual: at UTC+5:30 it says 31:28.
+    test.fixme('the countdown is right in a time zone that is not a whole number of hours from UTC', async ({ browser }) => {
+        const context = await newParticipantContext(browser, { contextOptions: { timezoneId: 'Asia/Kolkata' } });
+        try {
+            const page = await context.newPage();
+            await openSurvey(page);
+            await shortenTimers(page, 2, 90);
+            const countdown = swal(page).locator('.swal2-html-container strong');
+            await expect(countdown).toHaveText(TEXT.warningCountdown);
+            const [, minutes, seconds] = /** @type {RegExpMatchArray} */ ((await countdown.innerText()).match(TEXT.warningCountdown));
+            expect(Number(minutes) * 60 + Number(seconds)).toBeLessThanOrEqual(88);
+        } finally {
+            await context.close();
+        }
     });
 
     test('typing on the survey resets the inactivity timer', async ({ participantPage, snap }) => {

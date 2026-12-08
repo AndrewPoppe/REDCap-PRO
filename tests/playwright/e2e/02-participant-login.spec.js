@@ -233,6 +233,7 @@ test.describe('logging in', () => {
         await snap(page, 'back on the survey');
     });
 
+    // Module bug: src/login.php:26-28
     // Expected: a logged-in participant who opens the login page always gets something to
     // look at (the survey, or a message).
     // Actual: only the first visit after logging in redirects to the survey. From the second
@@ -477,6 +478,7 @@ test.describe('the "Login Attempts" and "Lockout Duration" system settings', () 
         await snap(page, 'logged in after the lockout');
     });
 
+    // Module bug: src/login.php:156-157
     // Expected: once a lockout has run out, the participant has the configured number of
     // attempts again ("Number of consecutive failed login attempts before being locked out").
     // Actual: the failure counters of the username and of the IP address are only cleared by
@@ -498,6 +500,7 @@ test.describe('the "Login Attempts" and "Lockout Duration" system settings', () 
         await expectLoginError(page, invalidLogin(1));
     });
 
+    // Module bug: src/classes/LoginHelper.php:129-131
     // Expected: with "Login Attempts" set to 1, the first failed login from an IP address
     // locks that address, as the message says.
     // Actual: the message announces the lockout, but for an address that has never failed

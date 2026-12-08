@@ -12,12 +12,12 @@ const { test, expect } = require('../fixtures/test');
 const { config } = require('../fixtures/config');
 const {
     moduleUrl,
-    storageStatePath,
     csrfToken,
     createApiToken,
     saveModuleSettings,
     getModuleSettings,
     disableModuleOnProject,
+    asAdmin,
 } = require('../fixtures/redcap');
 const {
     ROLE,
@@ -71,22 +71,6 @@ let exportOnlyToken = '';
 let expiredToken = '';
 /** @type {any} system setting api-enabled-system before this file ran */
 let previousApiSystemSetting;
-
-/**
- * Run setup steps as the REDCap administrator outside a test
- * @template T
- * @param {import('@playwright/test').Browser} browser
- * @param {(adminPage: Page) => Promise<T>} run
- * @returns {Promise<T>}
- */
-async function asAdmin(browser, run) {
-    const context = await browser.newContext({ storageState: storageStatePath(config.users.admin.username) });
-    try {
-        return await run(await context.newPage());
-    } finally {
-        await context.close();
-    }
-}
 
 /**
  * @typedef {Object} ApiResult
@@ -391,6 +375,7 @@ test.describe('authentication', () => {
     });
 
     test.fixme('a Monitor\'s token gets only the permission error, not the validation result of the payload', async ({ mail }) => {
+        // Module bug: src/api.php:25-34
         // Expected: the role check comes first, so a token holder who may not use the API learns
         // nothing about the participants in the system. Actual: src/api.php:25-34 validates the
         // payload and answers "Email address already exists: <email>" (or "Username is not
@@ -567,6 +552,7 @@ test.describe('enroll', () => {
     });
 
     test.fixme('an unknown username next to a valid one refuses the whole request', async ({ adminPage, mail }) => {
+        // Module bug: src/classes/APIParticipantEnroll.php:42-55
         // Expected (README: invalid data cancels the import, as for every other validation
         // message): the request is refused and nobody is enrolled. Actual: the response is
         // `true` and the valid participant is enrolled, because the unknown-participant branch
@@ -629,6 +615,7 @@ test.describe('enroll', () => {
     });
 
     test.fixme('each enrollment of a multi-participant request is logged with that participant\'s username', async ({ adminPage, mail, snap }) => {
+        // Module bug: src/classes/APIParticipantEnroll.php:168
         // Expected: the "Enrolled Participant" log of every participant carries their own
         // username. Actual: `$rcpro_username = $rcpro_username ?? ...` keeps the first
         // participant's username for the rest of the loop (src/classes/APIParticipantEnroll.php:168),
@@ -677,6 +664,7 @@ test.describe('malformed requests', () => {
     });
 
     test.fixme('a refused payload is answered with a single JSON document', async () => {
+        // Module bug: src/api.php:25-28
         // Expected: an API client can parse every response as JSON. Actual: src/api.php:25-28
         // echoes the array of validation messages and then src/api.php:31-33 echoes the error
         // object, so the body is two JSON documents back to back, e.g.

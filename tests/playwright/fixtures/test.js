@@ -13,7 +13,7 @@
 const base = require('@playwright/test');
 const { config } = require('./config');
 const { Mailpit } = require('./mailpit');
-const { storageStatePath } = require('./redcap');
+const { loggedInContext } = require('./redcap');
 const { newParticipantContext } = require('./rcpro');
 
 const test = base.test.extend({
@@ -22,7 +22,7 @@ const test = base.test.extend({
     },
 
     adminPage: async ({ browser }, use) => {
-        const context = await browser.newContext({ storageState: storageStatePath(config.users.admin.username) });
+        const context = await loggedInContext(browser, config.users.admin.username);
         const page = await context.newPage();
         await use(page);
         await context.close();
@@ -32,7 +32,7 @@ const test = base.test.extend({
         /** @type {import('@playwright/test').BrowserContext[]} */
         const contexts = [];
         await use(async (/** @type {string} */ username) => {
-            const context = await browser.newContext({ storageState: storageStatePath(username) });
+            const context = await loggedInContext(browser, username);
             contexts.push(context);
             return context.newPage();
         });

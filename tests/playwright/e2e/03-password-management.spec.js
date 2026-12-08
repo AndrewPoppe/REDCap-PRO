@@ -6,7 +6,7 @@
 const crypto = require('crypto');
 const { test, expect } = require('../fixtures/test');
 const { config } = require('../fixtures/config');
-const { moduleUrl, storageStatePath, saveModuleSettings, getModuleSettings } = require('../fixtures/redcap');
+const { moduleUrl, saveModuleSettings, getModuleSettings, asAdmin } = require('../fixtures/redcap');
 const {
     SUBJECT,
     uniqueEmail,
@@ -16,6 +16,7 @@ const {
     submitLogin,
     loginOnSurvey,
     swal,
+    moduleLogRows,
 } = require('../fixtures/rcpro');
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -51,22 +52,6 @@ let project;
  * @type {Participant}
  */
 let member;
-
-/**
- * Run setup steps as the REDCap administrator outside a test (in beforeAll)
- * @template T
- * @param {import('@playwright/test').Browser} browser
- * @param {(adminPage: Page) => Promise<T>} run
- * @returns {Promise<T>}
- */
-async function asAdmin(browser, run) {
-    const context = await browser.newContext({ storageState: storageStatePath(config.users.admin.username) });
-    try {
-        return await run(await context.newPage());
-    } finally {
-        await context.close();
-    }
-}
 
 /**
  * Change system-wide module settings for the duration of `run`, then put the old values back.
@@ -196,21 +181,6 @@ async function selectOnManagePage(staffPage, participant) {
     const row = staffPage.locator('#RCPRO_TABLE tbody tr', { hasText: participant.username });
     await row.locator('td').first().click();
     await expect(row).toHaveClass(/selected/);
-}
-
-/**
- * Open the project's Logs page, search it for a participant, and return the rows with the
- * given message.
- * @param {Page} staffPage
- * @param {Participant} participant
- * @param {string} message
- */
-async function moduleLogRows(staffPage, participant, message) {
-    await staffPage.goto(moduleUrl('src/logs', { pid: project.pid }));
-    await staffPage.getByPlaceholder('Search...').fill(participant.username);
-    // The search is sent to the server after a delay; the table says when it has been applied
-    await expect(staffPage.getByText('filtered from')).toBeVisible();
-    return staffPage.locator('#RCPRO_TABLE tbody tr', { hasText: message });
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -364,7 +334,7 @@ test.describe('Create password', () => {
         await expect(title(participantPage)).toHaveText('Forgot Password?');
         await snap(participantPage, 'request a new link');
 
-        await expect((await moduleLogRows(adminPage, participant, 'Password Token Rejected')).first()).toBeVisible();
+        await expect((await moduleLogRows(adminPage, project.pid, participant.username, 'Password Token Rejected')).first()).toBeVisible();
         await snap(adminPage, 'rejection in the module log');
     });
 });
@@ -710,7 +680,7 @@ test.describe('Password reset started by study staff', () => {
         await expect(title(participantPage)).toHaveText('Password Successfully Reset');
         await snap(participantPage, 'password reset');
 
-        const logRow = await moduleLogRows(adminPage, participant, 'Password Reset Email - Sent');
+        const logRow = await moduleLogRows(adminPage, project.pid, participant.username, 'Password Reset Email - Sent');
         await expect(logRow).toHaveCount(1);
         await expect(logRow).toContainText(config.users.admin.username);
         await snap(adminPage, 'reset in the module log');
@@ -815,6 +785,7 @@ test.describe('Forgot username', () => {
         await snap(participantPage, 'username email');
     });
 
+    // Module bug: src/forgot-username.php:38
     // Expected: a username is only ever sent to the address stored for the account.
     // Actual: the lookup ignores accents as well as letter case (the log table's collation is
     // utf8mb4_unicode_ci) and src/forgot-username.php:38 sends the email to the address that

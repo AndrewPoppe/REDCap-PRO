@@ -17,7 +17,7 @@ const {
     ROLE,
     SUBJECT,
 } = require('../fixtures/rcpro');
-const { moduleUrl, versionUrl, storageStatePath, getModuleSettings, saveModuleSettings, csrfToken } = require('../fixtures/redcap');
+const { moduleUrl, versionUrl, getModuleSettings, saveModuleSettings, csrfToken, asAdmin } = require('../fixtures/redcap');
 const { config } = require('../fixtures/config');
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -86,19 +86,6 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 let project;
 /** @type {Record<string, any>} */
 let originalSystemSettings;
-
-/**
- * @param {import('@playwright/test').Browser} browser
- * @param {(page: Page) => Promise<any>} action
- */
-async function asAdmin(browser, action) {
-    const context = await browser.newContext({ storageState: storageStatePath(config.users.admin.username) });
-    try {
-        return await action(await context.newPage());
-    } finally {
-        await context.close();
-    }
-}
 
 test.beforeAll(async ({ browser }) => {
     await asAdmin(browser, async (adminPage) => {

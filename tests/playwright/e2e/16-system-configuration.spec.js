@@ -15,11 +15,11 @@ const {
     versionUrl,
     moduleUrl,
     csrfToken,
-    storageStatePath,
     saveModuleSettings,
     getModuleSettings,
     enableModuleOnProject,
     disableModuleOnProject,
+    asAdmin,
 } = require('../fixtures/redcap');
 const {
     ROLE,
@@ -124,19 +124,6 @@ async function restoringDialogSettings(adminPage, action) {
         await action();
     } finally {
         await saveModuleSettings(adminPage, null, original);
-    }
-}
-
-/**
- * @param {import('@playwright/test').Browser} browser
- * @param {(page: Page) => Promise<any>} action
- */
-async function asAdmin(browser, action) {
-    const context = await browser.newContext({ storageState: storageStatePath(config.users.admin.username) });
-    try {
-        return await action(await context.newPage());
-    } finally {
-        await context.close();
     }
 }
 

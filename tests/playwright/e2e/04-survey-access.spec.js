@@ -15,8 +15,9 @@ const {
     loginOnSurvey,
     swal,
     unique,
+    moduleLogRows,
 } = require('../fixtures/rcpro');
-const { moduleUrl, versionUrl, saveModuleSettings, storageStatePath } = require('../fixtures/redcap');
+const { moduleUrl, versionUrl, saveModuleSettings, asAdmin } = require('../fixtures/redcap');
 const { config } = require('../fixtures/config');
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -36,21 +37,6 @@ let alpha;
 let bravo;
 /** @type {Participant} registered, with a password, but enrolled nowhere */
 let outsider;
-
-/**
- * @template T
- * @param {import('@playwright/test').Browser} browser
- * @param {(adminPage: Page) => Promise<T>} run
- * @returns {Promise<T>}
- */
-async function asAdmin(browser, run) {
-    const context = await browser.newContext({ storageState: storageStatePath(config.users.admin.username) });
-    try {
-        return await run(await context.newPage());
-    } finally {
-        await context.close();
-    }
-}
 
 /**
  * Create a record through the API and return its participant-specific survey link.
@@ -110,21 +96,6 @@ async function disenroll(adminPage, pid, participant) {
     await adminPage.getByRole('button', { name: 'Disenroll', exact: true }).click();
     await swal(adminPage).getByRole('button', { name: 'Disenroll' }).click();
     await expect(swal(adminPage)).toContainText('Successfully disenrolled participant from project.');
-}
-
-/**
- * The project's REDCap-PRO Logs page, searched, as rows that have the given message
- * @param {Page} adminPage
- * @param {number} pid
- * @param {string} search
- * @param {string} message
- */
-async function moduleLogRows(adminPage, pid, search, message) {
-    await adminPage.goto(moduleUrl('src/logs', { pid }));
-    await adminPage.getByPlaceholder('Search...').fill(search);
-    // The search is sent to the server after a delay; the table says when it has been applied
-    await expect(adminPage.getByText('filtered from')).toBeVisible();
-    return adminPage.locator('#RCPRO_TABLE tbody tr').filter({ has: adminPage.getByRole('cell', { name: message, exact: true }) });
 }
 
 /**
@@ -229,6 +200,7 @@ test.describe('login is required', () => {
         expect(log.some((entry) => entry.action.includes('REDCapPRO Survey Accessed'))).toBe(false);
     });
 
+    // Module bug: REDCapPRO.php:574
     // Expected: values that pre-fill a public survey through its URL are still there after
     // the participant has logged in.
     // Actual: only the s parameter survives the detour through the login page
@@ -314,6 +286,9 @@ test.describe('data access groups', () => {
 
 test.describe('audit trail', () => {
     test('the response is logged under the participant username, together with REDCapPRO Survey Accessed', async ({ participantPage: page, snap }) => {
+        // alpha has opened this survey in earlier tests, so only an entry beyond those counts
+        const isAccessed = (/** @type {{action: string}} */ entry) => entry.action.startsWith('REDCapPRO Survey Accessed');
+        const accessedBefore = (await project.api.exportLogging({ user: alpha.username })).filter(isAccessed).length;
         await loginOnSurvey(page, project.surveyUrl, alpha);
         const saved = await completeForm1(page, project);
         await snap(page, 'survey completed');
@@ -323,9 +298,8 @@ test.describe('audit trail', () => {
         const created = log.find((entry) => entry.action === `Create record ${saved.record_id}`);
         expect(created?.details).toContain(`favorite_color = '${saved.favorite_color}'`);
 
-        const accessed = (await project.api.exportLogging({ user: alpha.username }))
-            .filter((entry) => entry.action.startsWith('REDCapPRO Survey Accessed'));
-        expect(accessed.length).toBeGreaterThan(0);
+        const accessed = (await project.api.exportLogging({ user: alpha.username })).filter(isAccessed);
+        expect(accessed.length).toBeGreaterThan(accessedBefore);
         expect(accessed[0].details).toContain(`REDCapPRO User: ${alpha.username}`);
         expect(accessed[0].details).toContain('Instrument: form_1');
     });
@@ -567,6 +541,7 @@ test.describe('the participant session', () => {
 });
 
 test.describe('without a REDCap-PRO session', () => {
+    // Module bug: REDCapPRO.php:348-583
     // Expected: a survey submission from a browser that never logged in to REDCap-PRO is
     // rejected, like the survey page itself.
     // Actual: REDCap saves the POST before redcap_survey_page_top runs, and no module hook

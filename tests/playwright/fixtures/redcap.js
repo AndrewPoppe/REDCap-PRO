@@ -63,6 +63,46 @@ async function login(page, username, password) {
 }
 
 /**
+ * Open a browser context with a REDCap user's saved login state (see global-setup.js).
+ * REDCap ends a session after `autologout_timer` idle minutes, and a user may not have
+ * been used since global setup. If the saved session has expired, the user is logged
+ * in again and the new state is saved for the next context.
+ * @param {import('@playwright/test').Browser} browser
+ * @param {string} username
+ * @returns {Promise<import('@playwright/test').BrowserContext>}
+ */
+async function loggedInContext(browser, username) {
+    const context = await browser.newContext({ storageState: storageStatePath(username) });
+    const home = await context.request.get(`${config.redcapUrl}/`);
+    if (/id=['"]username['"]/.test(await home.text())) {
+        const user = Object.values(config.users).find((u) => u.username === username);
+        if (!user) throw new Error(`No password known for REDCap user ${username}`);
+        const page = await context.newPage();
+        await login(page, user.username, user.password);
+        await page.close();
+        await context.storageState({ path: storageStatePath(username) });
+    }
+    return context;
+}
+
+/**
+ * Run a callback with a page logged in as the administrator, in a context of its own
+ * that is closed afterwards. For beforeAll/afterAll hooks, where adminPage is not available.
+ * @template T
+ * @param {import('@playwright/test').Browser} browser
+ * @param {(page: import('@playwright/test').Page) => Promise<T>} run
+ * @returns {Promise<T>}
+ */
+async function asAdmin(browser, run) {
+    const context = await loggedInContext(browser, config.users.admin.username);
+    try {
+        return await run(await context.newPage());
+    } finally {
+        await context.close();
+    }
+}
+
+/**
  * REDCap's CSRF token for the page that is currently loaded. Needed for POSTs made
  * with page.request to REDCap's own (non-module) endpoints.
  * @param {import('@playwright/test').Page} page
@@ -342,14 +382,22 @@ async function disableModuleOnProject(page, pid) {
  * @param {Record<string, any>} settings setting key -> value (checkboxes: true/false)
  */
 async function saveModuleSettings(page, pid, settings) {
-    if (!/\/redcap_v/.test(page.url())) {
-        await page.goto(versionUrl('ExternalModules/manager/control_center.php'));
+    // The CSRF token is taken from a Control Center page of the same login, opened in a tab
+    // of its own: module pages do not always carry a token that save-settings.php accepts,
+    // and the caller's page stays where it is
+    const managerPage = await page.context().newPage();
+    let response;
+    let text;
+    try {
+        await managerPage.goto(versionUrl('ExternalModules/manager/control_center.php'));
+        response = await managerPage.request.post(
+            versionUrl(`ExternalModules/manager/ajax/save-settings.php?pid=${pid ?? ''}&moduleDirectoryPrefix=${config.modulePrefix}`),
+            { form: { settings: JSON.stringify(settings), redcap_csrf_token: await csrfToken(managerPage) } }
+        );
+        text = await response.text();
+    } finally {
+        await managerPage.close();
     }
-    const response = await page.request.post(
-        versionUrl(`ExternalModules/manager/ajax/save-settings.php?pid=${pid ?? ''}&moduleDirectoryPrefix=${config.modulePrefix}`),
-        { form: { settings: JSON.stringify(settings), redcap_csrf_token: await csrfToken(page) } }
-    );
-    const text = await response.text();
     let status;
     try {
         status = JSON.parse(text).status;
@@ -403,6 +451,8 @@ module.exports = {
     moduleUrl,
     storageStatePath,
     login,
+    loggedInContext,
+    asAdmin,
     csrfToken,
     getSuperToken,
     createApiToken,
