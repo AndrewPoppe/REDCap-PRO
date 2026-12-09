@@ -20,15 +20,25 @@ if ( !$auth->is_survey_url_set() && isset($_GET['s']) ) {
 
 // Check if the user is already logged in, if yes then redirect then to the survey
 if ( $auth->is_logged_in() ) {
-    $survey_url        = $auth->get_survey_url();
-    $survey_url_active = $auth->is_survey_link_active();
-
-    if ( empty($survey_url) || empty($survey_url_active) || $survey_url_active !== TRUE ) {
+    $survey_url = $auth->is_survey_url_set() ? $auth->get_survey_url() : null;
+    if ( !empty($survey_url) ) {
+        $auth->deactivate_survey_link();
+        header("location: " . $survey_url);
         return;
     }
 
-    $auth->deactivate_survey_link();
-    header("location: " . $survey_url);
+    // No survey to go back to: say so instead of showing an empty page (issue #140)
+    $language = new Language($module);
+    $language->handleLanguageChangeRequest();
+    $study_contact = $module->getContactPerson();
+    $ui            = new UI($module);
+    $ui->ShowParticipantHeader($module->tt("login_title"));
+    echo "<div style='text-align: center;'><p>" . $module->tt("login_err9");
+    if ( isset($study_contact["name"]) ) {
+        echo ":<br>" . $study_contact["info"];
+    }
+    echo "</p></div>";
+    $ui->EndParticipantPage();
     return;
 }
 

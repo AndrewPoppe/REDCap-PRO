@@ -26,6 +26,16 @@ class LoginHelper
     {
         $SQL = "UPDATE redcap_external_modules_log_parameters SET value = value+1 WHERE log_id = ? AND name = 'failed_attempts'";
         try {
+            // A lockout that has run out gives the participant the full number of attempts again (issue #125).
+            // Its time is cleared, so that it only counts once.
+            $lockout_ts = $this->getUsernameLockoutTs($rcpro_participant_id);
+            if ( $lockout_ts > 0 && $lockout_ts <= time() ) {
+                $this->resetFailedLogin($rcpro_participant_id);
+                $this->module->query(
+                    "UPDATE redcap_external_modules_log_parameters SET value = 0 WHERE log_id = ? AND name = 'lockout_ts'",
+                    [ $rcpro_participant_id ]
+                );
+            }
             $res = $this->module->query($SQL, [ $rcpro_participant_id ]);
 
             // Lockout username if necessary
@@ -117,17 +127,23 @@ class LoginHelper
         } else {
             $ipStat = array();
         }
-        if ( isset($ipStat["attempts"]) ) {
-            $ipStat["attempts"]++;
-            if ( $ipStat["attempts"] >= $this->settings->getLoginAttempts() ) {
-                $ipStat["lockout_ts"] = time() + $this->settings->getLockoutDurationSeconds();
-                $this->module->logEvent("Locked out IP address", [
-                    "rcpro_ip"   => $ip,
-                    "lockout_ts" => $ipStat["lockout_ts"]
-                ]);
-            }
-        } else {
-            $ipStat["attempts"] = 1;
+        $loginAttempts = $this->settings->getLoginAttempts();
+        $attempts      = (int) ($ipStat["attempts"] ?? 0);
+
+        // A lockout that has run out gives the address the full number of attempts again (issue #125)
+        if ( isset($ipStat["lockout_ts"]) && !$this->isIpStatLockedOut($ipStat) ) {
+            $attempts             = 0;
+            $ipStat["lockout_ts"] = null;
+        }
+
+        // The first failure from an address counts as well (issue #126)
+        $ipStat["attempts"] = $attempts + 1;
+        if ( $ipStat["attempts"] >= $loginAttempts ) {
+            $ipStat["lockout_ts"] = time() + $this->settings->getLockoutDurationSeconds();
+            $this->module->logEvent("Locked out IP address", [
+                "rcpro_ip"   => $ip,
+                "lockout_ts" => $ipStat["lockout_ts"]
+            ]);
         }
         $ipLockouts[$ip] = $ipStat;
         $this->module->setSystemSetting('ip_lockouts', json_encode($ipLockouts));
@@ -199,12 +215,27 @@ class LoginHelper
             $this->module->setSystemSetting('ip_lockouts', json_encode(array()));
         }
         $ipLockouts = json_decode($this->module->getSystemSetting('ip_lockouts'), true);
-        $ipStat     = $ipLockouts[$ip];
+        $ipStat     = $ipLockouts[$ip] ?? null;
 
-        if ( isset($ipStat) && $ipStat["lockout_ts"] !== null && $ipStat["lockout_ts"] >= time() ) {
+        if ( is_array($ipStat) && $this->isIpStatLockedOut($ipStat) ) {
             return $ipStat["lockout_ts"];
         }
         return FALSE;
+    }
+
+    /**
+     * Whether the lockout recorded for an IP address is still running
+     *
+     * Like a participant's lockout (see getUsernameLockoutDuration), it has run out once no
+     * time is left, so a lockout of 0 seconds does not lock the address out at all.
+     *
+     * @param array $ipStat The address's entry in the ip_lockouts system setting
+     *
+     * @return bool
+     */
+    private function isIpStatLockedOut(array $ipStat) : bool
+    {
+        return isset($ipStat["lockout_ts"]) && (int) $ipStat["lockout_ts"] > time();
     }
 
     /**
@@ -237,17 +268,32 @@ class LoginHelper
      */
     public function getUsernameLockoutDuration(int $rcpro_participant_id)
     {
-        $SQL = "SELECT lockout_ts WHERE message = 'PARTICIPANT' AND log_id = ? AND (project_id IS NULL OR project_id IS NOT NULL)";
         try {
-            $res            = $this->module->selectLogs($SQL, [ $rcpro_participant_id ]);
-            $lockout_ts     = intval($res->fetch_assoc()["lockout_ts"]);
-            $time_remaining = $lockout_ts - time();
+            $time_remaining = $this->getUsernameLockoutTs($rcpro_participant_id) - time();
             if ( $time_remaining > 0 ) {
                 return $time_remaining;
             }
         } catch ( \Exception $e ) {
             $this->module->logError("Failed to check username lockout", $e);
         }
+    }
+
+    /**
+     * The time the participant's last lockout ends or ended
+     *
+     * A new participant's is the time they were created, which counts as a lockout that has
+     * run out; 0 once a lockout that has run out has been counted.
+     *
+     * @param int $rcpro_participant_id - id key for participant
+     *
+     * @return int Unix timestamp, or 0
+     */
+    private function getUsernameLockoutTs(int $rcpro_participant_id) : int
+    {
+        $SQL = "SELECT lockout_ts WHERE message = 'PARTICIPANT' AND log_id = ? AND (project_id IS NULL OR project_id IS NOT NULL)";
+        $res = $this->module->selectLogs($SQL, [ $rcpro_participant_id ]);
+        $row = $res->fetch_assoc();
+        return intval($row["lockout_ts"] ?? 0);
     }
 
     /**

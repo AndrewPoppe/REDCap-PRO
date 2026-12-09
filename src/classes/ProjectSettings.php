@@ -86,11 +86,12 @@ class ProjectSettings
     public function getLockoutDurationSeconds()
     {
         $result = $this->module->framework->getSystemSetting("lockout-seconds");
-        if ( !intval($result) ) {
+        if ( !is_numeric($result) ) {
             // DEFAULT TO 300 SECONDS IF NOT SET
-            $result = 300;
+            return 300;
         }
-        return $result;
+        // 0 is allowed (see validateSettings): the lockout ends as soon as it starts
+        return max(0, (int) $result);
     }
 
     public function getEmailFromAddress()

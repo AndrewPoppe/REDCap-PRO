@@ -103,6 +103,28 @@ class Auth
         \Session::init($this->SESSION_NAME);
     }
 
+    /**
+     * Ends this browser's REDCapPRO session, leaving any REDCap session alone
+     *
+     * @return void
+     */
+    public function end_redcappro_session() : void
+    {
+        $session_id = $_COOKIE[$this->SESSION_NAME] ?? null;
+        if ( is_string($session_id) && $session_id !== "" ) {
+            // Whatever session is active is not this one: keep it as it is
+            if ( session_status() === PHP_SESSION_ACTIVE ) {
+                session_write_close();
+            }
+            session_id($session_id);
+            session_name($this->SESSION_NAME);
+            session_start();
+            session_unset();
+            session_destroy();
+        }
+        $this->destroySession();
+    }
+
     public function destroySession()
     {
         $session_id = $_COOKIE[$this->SESSION_NAME];
@@ -193,7 +215,7 @@ class Auth
 
     public function is_survey_link_active()
     {
-        return isset($_SESSION[$this->APPTITLE . "_survey_link_active"]);
+        return ($_SESSION[$this->APPTITLE . "_survey_link_active"] ?? false) === true;
     }
 
     // GETS
