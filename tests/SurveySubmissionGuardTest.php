@@ -148,7 +148,7 @@ class SurveySubmissionGuardTest extends RedcapProTestCase
     public function testStatusOfAnAllowedSessionNamesTheParticipant()
     {
         $this->assertSame(
-            [ 'status' => SurveySubmissionGuard::ALLOWED, 'username' => $this->participant['username'], 'rcpro_participant_id' => $this->participant['id'], 'needs_enrollment' => false ],
+            [ 'status' => SurveySubmissionGuard::ALLOWED, 'username' => $this->participant['username'], 'rcpro_participant_id' => $this->participant['id'], 'needs_enrollment' => false, 'record_dag' => null ],
             $this->guard->checkSession($this->session())
         );
     }
@@ -270,6 +270,253 @@ class SurveySubmissionGuardTest extends RedcapProTestCase
         } finally {
             unset($_COOKIE['REDCapPRO_SESSID']);
         }
+    }
+
+    // --- checkRecordDag(): the DAG of the record a submission is for ---
+
+    /**
+     * A guard for a new project with DAGs North and South, in which the participant is enrolled in $dag
+     *
+     * @return array{0: SurveySubmissionGuard, 1: int, 2: int} The guard, and the IDs of North and South
+     */
+    private function guardForProjectWithDags(?string $dag) : array
+    {
+        $pid   = $this->createRedcapProject();
+        $north = $this->createDag($pid, 'Site North');
+        $south = $this->createDag($pid, 'Site South');
+        $this->enrollParticipant($this->participant['id'], $pid, $dag === 'north' ? $north : ($dag === 'south' ? $south : null));
+        return [ new SurveySubmissionGuard($this->module, $pid), $north, $south ];
+    }
+
+    public function testSubmissionForARecordInTheParticipantsDagIsAllowed()
+    {
+        [ $guard, $north ] = $this->guardForProjectWithDags('north');
+        $result = $guard->checkRecordDag($guard->checkSession($this->session()), [ (string) $north ]);
+        $this->assertSame(SurveySubmissionGuard::ALLOWED, $result['status']);
+        $this->assertSame($north, $result['record_dag']);
+    }
+
+    public function testSubmissionForARecordInAnotherDagIsRefused()
+    {
+        [ $guard, , $south ] = $this->guardForProjectWithDags('north');
+        $result = $guard->checkRecordDag($guard->checkSession($this->session()), [ (string) $south ]);
+        $this->assertSame(SurveySubmissionGuard::WRONG_DAG, $result['status']);
+    }
+
+    public function testParticipantWithoutADagMayNotSubmitForARecordInADag()
+    {
+        // As on the survey page (redcap_survey_page_top)
+        [ $guard, $north ] = $this->guardForProjectWithDags(null);
+        $result = $guard->checkRecordDag($guard->checkSession($this->session()), [ (string) $north ]);
+        $this->assertSame(SurveySubmissionGuard::WRONG_DAG, $result['status']);
+    }
+
+    public function testSubmissionForANewRecordOrARecordWithoutADagIsAllowed()
+    {
+        [ $guard ] = $this->guardForProjectWithDags('north');
+        $result = $guard->checkRecordDag($guard->checkSession($this->session()), []);
+        $this->assertSame(SurveySubmissionGuard::ALLOWED, $result['status']);
+        $this->assertNull($result['record_dag']);
+    }
+
+    public function testSubmissionPointingAtRecordsInTwoDagsIsRefused()
+    {
+        [ $guard, $north, $south ] = $this->guardForProjectWithDags('north');
+        $result = $guard->checkRecordDag($guard->checkSession($this->session()), [ (string) $north, (string) $south ]);
+        $this->assertSame(SurveySubmissionGuard::WRONG_DAG, $result['status']);
+    }
+
+    public function testParticipantEnrolledAutomaticallyGetsTheRecordsDag()
+    {
+        // As on the survey page, where redcap_survey_page_top enrolls with the record's DAG
+        $pid   = $this->createRedcapProject();
+        $north = $this->createDag($pid, 'Site North');
+        $this->allowAutoEnrollment($pid);
+        $guard  = new SurveySubmissionGuard($this->module, $pid);
+        $result = $guard->checkRecordDag($guard->checkSession($this->session()), [ (string) $north ]);
+        $this->assertSame(SurveySubmissionGuard::ALLOWED, $result['status']);
+        $this->assertTrue($result['needs_enrollment']);
+
+        $_GET['s'] = 'unittesthash';
+        $result    = $guard->enroll($result);
+
+        $this->assertSame(SurveySubmissionGuard::ALLOWED, $result['status']);
+        $projectHelper = new ProjectHelper($this->module);
+        $linkId        = $projectHelper->getLinkId($this->participant['id'], (int) $projectHelper->getProjectIdFromPID($pid));
+        $this->assertSame((string) $north, (string) (new DAG($this->module))->getParticipantDag((int) $linkId));
+    }
+
+    public function testNoRecordIsFoundForASurveyHashThatDoesNotExist()
+    {
+        $_GET['s'] = 'nosuchsurveyhash';
+        $this->assertSame([], $this->guard->getSubmittedRecords());
+        $this->assertSame([], $this->guard->getSubmittedRecordDags());
+    }
+
+    // --- getSubmittedRecordDags(): which record REDCap would save the submission to ---
+
+    /**
+     * A project with one survey (form_1, on the first event) and two DAGs, built in the database
+     *
+     * @return array{pid: int, survey_id: int, event_id: int, public_hash: string, public_participant_id: int, north: int, south: int}
+     */
+    private function createSurveyProject() : array
+    {
+        $pid = $this->createRedcapProject();
+        $this->module->query('INSERT INTO redcap_events_arms (project_id, arm_num, arm_name) VALUES (?, 1, ?)', [ $pid, 'Arm 1' ]);
+        $armId = (int) db_insert_id();
+        $this->module->query('INSERT INTO redcap_events_metadata (arm_id, day_offset, descrip) VALUES (?, 0, ?)', [ $armId, 'Event 1' ]);
+        $eventId = (int) db_insert_id();
+        foreach ( [ 'record_id' => 1, 'favorite_color' => 2, 'form_1_complete' => 3 ] as $field => $order ) {
+            $this->module->query(
+                'INSERT INTO redcap_metadata (project_id, field_name, form_name, form_menu_description, field_order, element_type, element_label)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)',
+                [ $pid, $field, 'form_1', $order === 1 ? 'Form 1' : null, $order, $field === 'form_1_complete' ? 'select' : 'text', $field ]
+            );
+        }
+        $this->module->query('INSERT INTO redcap_surveys (project_id, form_name, title) VALUES (?, ?, ?)', [ $pid, 'form_1', 'Form 1' ]);
+        $surveyId = (int) db_insert_id();
+        $publicHash = $this->surveyLink($surveyId, $eventId, null);
+        return [
+            'pid'                   => $pid,
+            'survey_id'             => $surveyId,
+            'event_id'              => $eventId,
+            'public_hash'           => $publicHash,
+            'public_participant_id' => (int) \Survey::getParticipantIdFromHash($publicHash),
+            'north'                 => $this->createDag($pid, 'Site North'),
+            'south'                 => $this->createDag($pid, 'Site South'),
+        ];
+    }
+
+    /**
+     * A survey link: public with a null e-mail address, participant-specific otherwise
+     */
+    private function surveyLink(int $surveyId, int $eventId, ?string $email) : string
+    {
+        $hash = 'ut' . bin2hex(random_bytes(4));
+        $this->module->query(
+            'INSERT INTO redcap_surveys_participants (survey_id, event_id, hash, participant_email) VALUES (?, ?, ?, ?)',
+            [ $surveyId, $eventId, $hash, $email ]
+        );
+        return $hash;
+    }
+
+    /**
+     * A record, in a DAG or not, with a response to form_1 through the given survey link
+     *
+     * @return int The response ID
+     */
+    private function recordWithResponse(array $survey, string $hash, string $record, ?int $dag) : int
+    {
+        $dataTable = \Records::getDataTable($survey['pid']);
+        $this->module->query(
+            "INSERT INTO $dataTable (project_id, event_id, record, field_name, value) VALUES (?, ?, ?, 'record_id', ?)",
+            [ $survey['pid'], $survey['event_id'], $record, $record ]
+        );
+        if ( $dag !== null ) {
+            $this->module->query(
+                "INSERT INTO $dataTable (project_id, event_id, record, field_name, value) VALUES (?, ?, ?, '__GROUPID__', ?)",
+                [ $survey['pid'], $survey['event_id'], $record, (string) $dag ]
+            );
+        }
+        $this->module->query(
+            'INSERT INTO redcap_surveys_response (participant_id, record, instance, first_submit_time) VALUES (?, ?, 1, NOW())',
+            [ (int) \Survey::getParticipantIdFromHash($hash), $record ]
+        );
+        return (int) db_insert_id();
+    }
+
+    public function testPrivateLinkOfARecordGivesThatRecordsDag()
+    {
+        $survey = $this->createSurveyProject();
+        $hash   = $this->surveyLink($survey['survey_id'], $survey['event_id'], '');
+        $this->recordWithResponse($survey, $hash, 'r1', $survey['south']);
+        $_GET['s'] = $hash;
+
+        $guard = new SurveySubmissionGuard($this->module, $survey['pid']);
+        $this->assertSame([ 'r1' ], $guard->getSubmittedRecords());
+        $this->assertSame([ (string) $survey['south'] ], $guard->getSubmittedRecordDags());
+    }
+
+    public function testPrivateLinkOfARecordWithoutADagGivesNoDag()
+    {
+        $survey = $this->createSurveyProject();
+        $hash   = $this->surveyLink($survey['survey_id'], $survey['event_id'], '');
+        $this->recordWithResponse($survey, $hash, 'r1', null);
+        $_GET['s'] = $hash;
+
+        $this->assertSame([], (new SurveySubmissionGuard($this->module, $survey['pid']))->getSubmittedRecordDags());
+    }
+
+    public function testPublicLinkWithAResponseHashGivesTheDagOfThatResponsesRecord()
+    {
+        $survey = $this->createSurveyProject();
+        $this->recordWithResponse($survey, $survey['public_hash'], 'r1', $survey['north']);
+        $response = $this->recordWithResponse($survey, $survey['public_hash'], 'r2', $survey['south']);
+        $_GET['s'] = $survey['public_hash'];
+        $_POST['__response_hash__'] = \Survey::encryptResponseHash($response, $survey['public_participant_id']);
+
+        $guard = new SurveySubmissionGuard($this->module, $survey['pid']);
+        $this->assertSame([ 'r2' ], $guard->getSubmittedRecords());
+        $this->assertSame([ (string) $survey['south'] ], $guard->getSubmittedRecordDags());
+    }
+
+    public function testPublicLinkWithoutAResponseHashIsForANewRecord()
+    {
+        // The public link's responses belong to many records, none of which this submission is for
+        $survey = $this->createSurveyProject();
+        $this->recordWithResponse($survey, $survey['public_hash'], 'r1', $survey['south']);
+        $_GET['s'] = $survey['public_hash'];
+
+        $this->assertSame([], (new SurveySubmissionGuard($this->module, $survey['pid']))->getSubmittedRecords());
+    }
+
+    public function testResponseHashMadeForAnotherLinkIsIgnored()
+    {
+        // REDCap does not accept it either (Survey::decryptResponseHash())
+        $survey  = $this->createSurveyProject();
+        $private = $this->surveyLink($survey['survey_id'], $survey['event_id'], '');
+        $response = $this->recordWithResponse($survey, $private, 'r1', $survey['south']);
+        $_GET['s'] = $survey['public_hash'];
+        $_POST['__response_hash__'] = \Survey::encryptResponseHash($response, (int) \Survey::getParticipantIdFromHash($private));
+
+        $this->assertSame([], (new SurveySubmissionGuard($this->module, $survey['pid']))->getSubmittedRecords());
+    }
+
+    public function testResponseHashInsideHeldBackAnswersIsUsedToo()
+    {
+        $survey   = $this->createSurveyProject();
+        $response = $this->recordWithResponse($survey, $survey['public_hash'], 'r1', $survey['south']);
+        $_GET['s'] = $survey['public_hash'];
+        $_POST['__survey_admission_pending'] = [
+            'submit-action'     => 'submit-btn-saverecord',
+            '__response_hash__' => \Survey::encryptResponseHash($response, $survey['public_participant_id']),
+        ];
+
+        $this->assertSame([ (string) $survey['south'] ], (new SurveySubmissionGuard($this->module, $survey['pid']))->getSubmittedRecordDags());
+    }
+
+    public function testHeldBackAnswersThatAreNotASubmissionAreIgnored()
+    {
+        // REDCap ignores them too (Surveys/index.php)
+        $survey   = $this->createSurveyProject();
+        $response = $this->recordWithResponse($survey, $survey['public_hash'], 'r1', $survey['south']);
+        $_GET['s'] = $survey['public_hash'];
+        $_POST['__survey_admission_pending'] = [
+            '__response_hash__' => \Survey::encryptResponseHash($response, $survey['public_participant_id']),
+        ];
+
+        $this->assertSame([], (new SurveySubmissionGuard($this->module, $survey['pid']))->getSubmittedRecords());
+    }
+
+    public function testSurveyLinkOfAnotherProjectGivesNoRecord()
+    {
+        $survey = $this->createSurveyProject();
+        $hash   = $this->surveyLink($survey['survey_id'], $survey['event_id'], '');
+        $this->recordWithResponse($survey, $hash, 'r1', $survey['south']);
+        $_GET['s'] = $hash;
+
+        $this->assertSame([], (new SurveySubmissionGuard($this->module, $this->pid))->getSubmittedRecords());
     }
 
     // --- isSurveySubmission() ---

@@ -282,6 +282,54 @@ test.describe('data access groups', () => {
         await expectRefusal(page, alpha, WRONG_DAG);
         await snap(page, 'problem with enrollment');
     });
+
+    // REDCap saves a submission before redcap_survey_page_top, which shows the page above
+    test('a participant in DAG 1 cannot submit the survey of a record in DAG 2', async ({ participantPage: page, adminPage, snap }) => {
+        const { record, link } = await newRecordLink(project, 'form_1', 'dag_2');
+        await loginOnSurvey(page, project.surveyUrl, bravo);
+        const color = unique('other-dag');
+        const response = await page.context().request.post(link, {
+            form: {
+                favorite_color: color,
+                survey_username: bravo.username,
+                form_1_complete: '2',
+                __page__: '1',
+                'submit-action': 'submit-btn-saverecord',
+            },
+            maxRedirects: 0,
+        });
+        // Answered with the same page as the survey itself
+        expect(await response.text()).toContain(WRONG_DAG.message);
+        const [saved] = await project.api.exportRecords({ records: record });
+        expect(saved.favorite_color).toBe('');
+        expect(saved.form_1_complete).not.toBe('2');
+
+        const rows = await moduleLogRows(adminPage, project.pid, surveyHash(link), 'Survey submission refused');
+        await expect(rows).toHaveCount(1);
+        await expect(rows).toContainText(String(project.dags.dag_2));
+        await snap(adminPage, 'module log');
+    });
+
+    test('a participant without a DAG cannot submit the survey of a record in a DAG', async ({ participantPage: page }) => {
+        const { record, link } = await newRecordLink(project, 'form_1', 'dag_1');
+        await loginOnSurvey(page, project.surveyUrl, alpha);
+        const color = unique('no-dag');
+        await page.context().request.post(link, {
+            form: { favorite_color: color, form_1_complete: '2', __page__: '1', 'submit-action': 'submit-btn-saverecord' },
+            maxRedirects: 0,
+        });
+        const [saved] = await project.api.exportRecords({ records: record });
+        expect(saved.favorite_color).toBe('');
+    });
+
+    test('a participant in DAG 1 can submit the survey of a record without a DAG', async ({ participantPage: page }) => {
+        const { record, link } = await newRecordLink(project, 'form_1');
+        await loginOnSurvey(page, link, bravo);
+        await completeForm1(page, project);
+        const [saved] = await project.api.exportRecords({ records: record });
+        expect(saved.survey_username).toBe(bravo.username);
+        expect(saved.form_1_complete).toBe('2');
+    });
 });
 
 test.describe('audit trail', () => {
