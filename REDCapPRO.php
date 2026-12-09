@@ -375,10 +375,26 @@ class REDCapPRO extends AbstractExternalModule
         }
     }
 
+    /**
+     * Whether this request is for REDCap's survey endpoint (surveys/index.php)
+     *
+     * PAGE is "surveys/index.php" for the survey endpoint, and "Surveys/index.php" when the
+     * same script is called inside the REDCap version directory. Pages on the ExternalModules
+     * endpoint have PAGE "ExternalModules/index.php".
+     *
+     * @return bool
+     */
+    public static function isSurveyEndpoint() : bool
+    {
+        return defined("PAGE") && is_string(PAGE) && strtolower(PAGE) === "surveys/index.php";
+    }
+
     public function redcap_every_page_top($project_id)
     {
     	// Survey Queue - Treat like a survey to an extent
-        if (isset($_GET['sq']) ) {
+        // Only on the survey endpoint: other pages ignore sq, so the REDCap user session is left
+        // alone there (GHSA-3949-2p2w-5jx2)
+        if ( isset($_GET['sq']) && self::isSurveyEndpoint() ) {
             $hash = $_GET['sq'];
             $auth = new Auth($this->APPTITLE);
             $auth->init(true);
