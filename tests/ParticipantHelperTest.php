@@ -300,12 +300,6 @@ class ParticipantHelperTest extends RedcapProTestCase
 
     public function testChangeNameStoresNamesEscapedLikeCreateParticipant()
     {
-        $this->markTestIncomplete(
-            'Module bug: changeName() stores names as given ("<b>Ann</b>", "O\'Brien"), while createParticipant() '
-            . 'stores the same input HTML-escaped ("&lt;b&gt;Ann&lt;/b&gt;", "O&#039;Brien"); '
-            . 'src/classes/ParticipantHelper.php:71-80 vs :159-161'
-        );
-
         $p = $this->createParticipant(null, 'Ann', 'Lee');
 
         $this->helper->changeName($p['id'], '<b>Ann</b>', "O'Brien");

@@ -374,6 +374,43 @@ test.describe('Participants page', () => {
         await snap(adminPage, 'name change in the logs');
     });
 
+    test('names that look like script or HTML reach the action dialogs as text, without running anything', async ({ adminPage, snap }) => {
+        // GHSA-w92x-3r3x-r647: the actions used to be inline onclick scripts built from the names,
+        // and the dialogs put the names into HTML
+        const participant = await registerParticipant(adminPage, project.pid, { firstName: 'Quinn', lastName: `Q${Date.now()}` });
+        const row = await participantRow(adminPage, participant.email);
+        const craftedFirst = '<img src=x onerror="window.__rcproXss=2">';
+        const craftedLast = "x');window.__rcproXss=1;('";
+        await row.locator('a[title="Update Participant Name"]').click();
+        await adminPage.locator('#swal-fname').fill(craftedFirst);
+        await adminPage.locator('#swal-lname').fill(craftedLast);
+        await swal(adminPage).getByRole('button', { name: 'Change Participant Name' }).click();
+        await expectResult(adminPage, 'success', TEXT.nameChanged);
+        await closeDialog(adminPage);
+
+        await adminPage.goto(moduleUrl('src/cc_participants'));
+        for (const title of ['Update Participant Name', 'Change Email Address', 'Deactivate Participant']) {
+            await row.locator(`a[title="${title}"]`).click();
+            await expect(swal(adminPage)).toBeVisible();
+            await expect(swal(adminPage).locator('img:not(.swal2-image)')).toHaveCount(0);
+            await expect(swal(adminPage)).not.toContainText('&#039;');
+            await swal(adminPage).locator('.swal2-cancel').click();
+            await expect(swal(adminPage)).toBeHidden();
+        }
+        await row.locator('a[title="Change Email Address"]').click();
+        await expect(swal(adminPage).locator('.swal2-title')).toContainText(`${craftedFirst} ${craftedLast}`);
+        await swal(adminPage).locator('.swal2-cancel').click();
+        await row.locator('a[title="Update Participant Name"]').click();
+        await expect(adminPage.locator('#swal-fname')).toHaveValue(craftedFirst);
+        await expect(adminPage.locator('#swal-lname')).toHaveValue(craftedLast);
+        await snap(adminPage, 'crafted name in the dialog');
+        expect(await adminPage.evaluate(() => /** @type {any} */ (window).__rcproXss)).toBeUndefined();
+
+        // The log entry has the names as typed
+        const logs = await ccLogRows(adminPage, participant.username, 'Updated Participant Name');
+        await expect(logs).toContainText(`${craftedFirst} ${craftedLast}`);
+    });
+
     test('Change Email Address refuses a malformed or taken address, then changes, emails and logs the new one', async ({ adminPage, mail, snap }) => {
         const participant = await registerParticipant(adminPage, project.pid, { firstName: 'Emil', enroll: true });
         const takenEmail = otherEnrolled[0].email;

@@ -68,6 +68,11 @@ class ParticipantHelper
 
     public function changeName(int $rcpro_participant_id, $fname, $lname)
     {
+        // Stored HTML-escaped, like createParticipant() stores names (GHSA-w92x-3r3x-r647).
+        // The log gets the names as text: the log pages escape what they show.
+        $new_name    = $fname . " " . $lname;
+        $fname       = \REDCap::escapeHtml($fname);
+        $lname       = \REDCap::escapeHtml($lname);
         $SQL1        = "UPDATE redcap_external_modules_log_parameters SET value = ? WHERE log_id = ? AND name = 'fname'";
         $SQL2        = "UPDATE redcap_external_modules_log_parameters SET value = ? WHERE log_id = ? AND name = 'lname'";
         $participant = $this->getParticipant($this->getUserName($rcpro_participant_id));
@@ -91,8 +96,8 @@ class ParticipantHelper
                 $this->module->logEvent("Updated Participant Name", [
                     "rcpro_participant_id"  => $rcpro_participant_id,
                     "rcpro_username"        => $participant["rcpro_username"],
-                    "old_name"              => $participant["fname"] . " " . $participant["lname"],
-                    "new_name"              => $fname . " " . $lname,
+                    "old_name"              => htmlspecialchars_decode($participant["fname"] . " " . $participant["lname"], ENT_QUOTES),
+                    "new_name"              => $new_name,
                     "redcap_user"           => $this->module->safeGetUsername(),
                     "project_id"            => $project_id,
                     "initiating_project_id" => $current_pid

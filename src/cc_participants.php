@@ -197,10 +197,23 @@ $participants = $participantHelper->getAllParticipants();
     const RCPRO_module = <?= $module->getJavascriptModuleObjectName() ?>;
     (function ($, window, document) {
 
+        // The names and email address reach these dialogs HTML-escaped once (stored names are
+        // escaped as well). They are decoded here and only ever set as text or input values, never
+        // as HTML, so names stored unescaped by earlier versions cannot add markup (GHSA-w92x-3r3x-r647)
+        const decodeEntities = function (value) {
+            const textarea = document.createElement("textarea");
+            textarea.innerHTML = value ?? "";
+            return textarea.value;
+        };
+
         RCPRO_module.changeParticipantName = function (rcpro_participant_id, fname, lname) {
             Swal.fire({
                 title: RCPRO_module.tt("cc_participants_enter_new_name"),
-                html: `<input id="swal-fname" class="swal2-input" value="${fname}"><input id="swal-lname" class="swal2-input" value="${lname}">`,
+                html: `<input id="swal-fname" class="swal2-input"><input id="swal-lname" class="swal2-input">`,
+                didOpen: () => {
+                    document.getElementById("swal-fname").value = decodeEntities(fname);
+                    document.getElementById("swal-lname").value = decodeEntities(lname);
+                },
                 confirmButtonText: RCPRO_module.tt("cc_participants_change_name"),
                 showCancelButton: true,
                 allowEnterKey: false,
@@ -235,9 +248,9 @@ $participants = $participantHelper->getAllParticipants();
 
         RCPRO_module.changeEmailAddress = function (rcpro_participant_id, fname, lname, email) {
             Swal.fire({
-                title: RCPRO_module.tt("cc_participants_enter_new_email", [fname, lname]),
+                titleText: RCPRO_module.tt("cc_participants_enter_new_email", [decodeEntities(fname), decodeEntities(lname)]),
                 input: "email",
-                inputPlaceholder: email,
+                inputPlaceholder: decodeEntities(email),
                 confirmButtonText: RCPRO_module.tt("cc_participants_change_email"),
                 showCancelButton: true,
                 confirmButtonColor: "<?= $module::$COLORS["primary"] ?>",
@@ -254,7 +267,7 @@ $participants = $participantHelper->getAllParticipants();
 
         RCPRO_module.toggleActiveStatus = function (rcpro_participant_id, activeStatus, fname, lname) {
             Swal.fire({
-                title: RCPRO_module.tt("cc_participants_toggle_active_status", [activeStatus ? "deactivate" : "reactivate", fname, lname]),
+                titleText: RCPRO_module.tt("cc_participants_toggle_active_status", [activeStatus ? "deactivate" : "reactivate", decodeEntities(fname), decodeEntities(lname)]),
                 confirmButtonText: RCPRO_module.tt(activeStatus ? "cc_participants_deactivate" : "cc_participants_reactivate"),
                 icon: "warning",
                 iconColor: "<?= $module::$COLORS["primary"] ?>",
@@ -284,6 +297,27 @@ $participants = $participantHelper->getAllParticipants();
                 $("#toUpdateActivity").val("");
                 $("#statusAction").val("");
             }
+
+            // The participant actions of the table
+            $('#RCPRO_TABLE').on('click', 'a[data-rcpro-action]', function () {
+                const d = this.dataset;
+                switch (d.rcproAction) {
+                    case 'reset':
+                        clearForm();
+                        $('#toReset').val(d.id);
+                        $('#participants-form').submit();
+                        break;
+                    case 'name':
+                        RCPRO_module.changeParticipantName(d.id, d.fname, d.lname);
+                        break;
+                    case 'email':
+                        RCPRO_module.changeEmailAddress(d.id, d.fname, d.lname, d.email);
+                        break;
+                    case 'active':
+                        RCPRO_module.toggleActiveStatus(d.id, d.active === '1', d.fname, d.lname);
+                        break;
+                }
+            });
 
             let dataTable = $('#RCPRO_TABLE').DataTable({
                 stateSave: true,
@@ -397,12 +431,15 @@ $participants = $participantHelper->getAllParticipants();
                         data: function (row, type, set, meta) {
                             if (type === 'display') {
                                 let result = '<div style="display:flex; justify-content:center; align-items:center;">';
-                                result += `<a onclick="(function(){clearForm();$('#toReset').val('${row.rcpro_participant_id}');$('#participants-form').submit();})();" title="<?= $module->tt("cc_participants_reset_password") ?>" style="cursor: pointer; padding: 0 5px;"><i class="fas fa-key"></i></a>`;
-                                result += `<a onclick="(function(){RCPRO_module.changeParticipantName(\'${row.rcpro_participant_id}\', \'${row.fname}\', \'${row.lname}\')})();"
+                                // Values go in data attributes, never into inline scripts: a name or email
+                                // address with a quote in it would end the script's string (GHSA-w92x-3r3x-r647)
+                                const data = `data-id="${row.rcpro_participant_id}" data-fname="${row.fname}" data-lname="${row.lname}"`;
+                                result += `<a data-rcpro-action="reset" ${data} title="<?= $module->tt("cc_participants_reset_password") ?>" style="cursor: pointer; padding: 0 5px;"><i class="fas fa-key"></i></a>`;
+                                result += `<a data-rcpro-action="name" ${data}
                                     title="<?= $module->tt("cc_participants_update_participant_name") ?>" style="cursor: pointer; padding: 0 5px;"><i class="fas fa-user"></i></a>`;
-                                result += `<a onclick="(function(){RCPRO_module.changeEmailAddress(\'${row.rcpro_participant_id}\', \'${row.fname}\', \'${row.lname}\', \'${row.email}\')})();"
+                                result += `<a data-rcpro-action="email" ${data} data-email="${row.email}"
                                     title="<?= $module->tt("cc_participants_change_email_address") ?>" style="cursor: pointer; padding: 0 5px;"><i class="fas fa-envelope"></i></a>`;
-                                result += `<a onclick="(function(){RCPRO_module.toggleActiveStatus(\'${row.rcpro_participant_id}\', ${row.isActive}, \'${row.fname}\', \'${row.lname}\')})();"
+                                result += `<a data-rcpro-action="active" ${data} data-active="${row.isActive ? 1 : 0}"
                                     title="${RCPRO_module.tt(row.isActive ? "cc_participants_deactivate_participant" : "cc_participants_reactivate_participant")}" style="cursor: pointer; padding: 0 5px; color:${row.isActive ? "<?= $module::$COLORS["ban"] ?>" : "<?= $module::$COLORS["green"] ?>"}"><i class="fas ${row.isActive ? "fa-user-slash" : "fa-user-plus"} "></i></a>`;
                                 result += '</div>';
                                 return result;
