@@ -33,6 +33,10 @@ $showSelfRegistration        = $allowSelfRegistrationSystem && ($isAdmin || !$mo
 $showTimeoutTimeSetting      = $module->framework->getSystemSetting("allow-project-timeout-time-override");
 $showCustomLogo              = (bool) $module->framework->getSystemSetting("allow-custom-logo-system");
 $showLanguageManager         = $isAdmin || (bool) $module->framework->getSystemSetting("allow-project-language-manager");
+$preventEmailLoginSystem     = $module->framework->getSystemSetting("prevent-email-login-system");
+
+// The dialog that reports the result of a save, shown once the page (and SweetAlert) has loaded
+$saveResultDialog = null;
 
 // Update settings if requested
 if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
@@ -54,8 +58,11 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
             $new_settings["reserved-language-project"] = null;
         }
 
-        // Validate Prevent Email Login
-        $new_settings["prevent-email-login"] = $post_settings["prevent-email-login"] === "true";
+        // Validate Prevent Email Login. The page only shows it while email logins are not
+        // prevented system-wide, so a save made otherwise keeps the project's own value (issue #149)
+        if ( !$preventEmailLoginSystem ) {
+            $new_settings["prevent-email-login"] = $post_settings["prevent-email-login"] === "true";
+        }
 
         // Validate Header Logo Upload
         if ( $showCustomLogo ) {
@@ -127,30 +134,27 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
         if ( !$any_err ) {
 
             $module->setProjectSettings($new_settings);
-            ?>
-            <script>
-                Swal.fire({
-                    icon: "success",
-                    title: "<?= $module->tt("project_settings_saved") ?>",
-                    showConfirmButton: false
-                });
-            </script>
-            <?php
+            $saveResultDialog = [
+                "icon"              => "success",
+                "title"             => $module->tt("project_settings_saved"),
+                "showConfirmButton" => false
+            ];
         }
     } catch ( \Exception $e ) {
-        ?>
-        <script>
-            Swal.fire({
-                icon: "error",
-                title: "<?= $module->tt("project_error") ?>",
-                text: "<?= $e->getMessage(); ?>",
-                showConfirmButton: false
-            });
-        </script>
-        <?php
+        $module->logError("Error saving project settings", $e);
+        $saveResultDialog = [
+            "icon"              => "error",
+            "title"             => $module->tt("project_error"),
+            "text"              => $module->tt("project_error_general"),
+            "showConfirmButton" => false
+        ];
     }
 }
 require_once APP_PATH_DOCROOT . 'ProjectGeneral/header.php';
+// After the header, which loads SweetAlert (issue #131)
+if ( $saveResultDialog !== null ) {
+    echo "<script>$(function () { Swal.fire(" . json_encode($saveResultDialog, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . "); });</script>";
+}
 // Do this after setting new settings in case language was changed
 $language->handleLanguageChangeRequest();
 $ui = new UI($module);
@@ -174,7 +178,6 @@ if ( isset($_GET["error"]) ) {
 
 // Get current project settings
 $settings                       = $module->framework->getProjectSettings();
-$preventEmailLoginSystem        = $module->framework->getSystemSetting("prevent-email-login-system");
 $allowMfaAuthenticatorApp       = $module->framework->getSystemSetting("mfa-authenticator-app-system");
 $project_id                     = (int) $module->framework->getProjectId();
 $mfaAuthenticatorAppEnabled     = $projectSettings->mfaAuthenticatorAppEnabled($project_id);
@@ -716,7 +719,8 @@ $module->tt_transferToJavascriptModuleObject();
                 $('#rcpro-submit-button').attr("disabled", null);
             });
             // Logo file preview
-            document.getElementById('project-header-logo-file').addEventListener('change', function () {
+            // The logo field is only there while custom logos are allowed (issue #121)
+            document.getElementById('project-header-logo-file')?.addEventListener('change', function () {
                 const file = this.files[0];
                 const container = document.getElementById('logo-preview-container');
                 const preview   = document.getElementById('logo-preview');

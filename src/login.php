@@ -167,7 +167,7 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
                     } else {
                         $study_contact = $module->getContactPerson();
                         echo $module->tt("login_err9");
-                        if ( isset($study_contact["name"]) ) {
+                        if ( $study_contact["has_info"] ) {
                             echo ":<br>" . $study_contact["info"];
                         }
                     }

@@ -408,7 +408,7 @@ test('each staff and participant action leaves its log entry, attributed to whoe
     const contactName = manager.locator('input[name="pc-name"]');
     await contactName.fill(`Logs Contact ${unique()}`);
     await contactName.dispatchEvent('change');
-    // The page's "Settings saved" dialog does not open (see 13-project-settings.spec.js), so wait for the POST
+    // Wait for the POST: the logs are read on another page
     await Promise.all([
         manager.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes('src%2Fsettings')),
         manager.locator('#rcpro-submit-button').click(),

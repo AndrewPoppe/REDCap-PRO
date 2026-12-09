@@ -833,6 +833,8 @@ class REDCapPRO extends AbstractExternalModule
             "email"        => $email,
             "phone"        => $phone,
             "info"         => $info,
+            // Whether any of name, email or phone is set: a cleared contact is stored as "" (issue #150)
+            "has_info"     => $name_string !== "" || $email_string !== "" || $phone_string !== "",
             "name_string"  => $name_string,
             "email_string" => $email_string,
             "phone_string" => $phone_string
@@ -1591,23 +1593,33 @@ class REDCapPRO extends AbstractExternalModule
         // System settings
         // Enforce limits on setting values
         if ( empty($this->getProjectId()) ) {
-            if ( isset($settings["warning-time"]) && $settings["warning-time"] <= 0 ) {
+            // A value that is not a number (or, where one is needed, not a whole number) fails the
+            // same check as one that is too small: compared with a number, "abc" is neither (issue #135)
+            $isNumber      = function ($value) : bool {
+                return is_numeric(is_string($value) ? trim($value) : $value);
+            };
+            // As REDCap's "integer" validation, which allows leading zeros such as "05"
+            $isWholeNumber = function ($value) : bool {
+                return is_int($value) || (is_string($value) && preg_match('/^[-+]?\d+$/', trim($value)) === 1);
+            };
+            if ( isset($settings["warning-time"]) && (!$isNumber($settings["warning-time"]) || $settings["warning-time"] <= 0) ) {
                 $message = "The warning time must be a positive number.";
             }
-            if ( isset($settings["timeout-time"]) && $settings["timeout-time"] <= 0 ) {
+            if ( isset($settings["timeout-time"]) && (!$isNumber($settings["timeout-time"]) || $settings["timeout-time"] <= 0) ) {
                 $message = "The timeout time must be a positive number.";
             }
             $timeoutTime = $settings["timeout-time"] ?? REDCapPRO::DEFAULT_TIMEOUT_MINUTES; 
-            if ( isset($settings['timeout-time-maximum']) && ($settings['timeout-time-maximum'] < $timeoutTime)) {
+            if ( isset($settings['timeout-time-maximum'])
+                && (!$isNumber($settings['timeout-time-maximum']) || ($isNumber($timeoutTime) && $settings['timeout-time-maximum'] < $timeoutTime)) ) {
                 $message = "The timeout time maximum must be greater than or equal to the timeout time.";
             }
-            if ( isset($settings["password-length"]) && $settings["password-length"] < 8 ) {
+            if ( isset($settings["password-length"]) && (!$isWholeNumber($settings["password-length"]) || $settings["password-length"] < 8) ) {
                 $message = "The minimum password length must be a positive integer greater than or equal to 8.";
             }
-            if ( isset($settings["login-attempts"]) && $settings["login-attempts"] < 1 ) {
+            if ( isset($settings["login-attempts"]) && (!$isWholeNumber($settings["login-attempts"]) || $settings["login-attempts"] < 1) ) {
                 $message = "The minimum setting for login attempts is 1.";
             }
-            if ( isset($settings["lockout-seconds"]) && $settings["lockout-seconds"] < 0 ) {
+            if ( isset($settings["lockout-seconds"]) && (!$isWholeNumber($settings["lockout-seconds"]) || $settings["lockout-seconds"] < 0) ) {
                 $message = "The minimum lockout duration is 0 seconds.";
             }
             $site_key   = trim($settings["recaptcha-site-key"] ?? '');
@@ -1641,13 +1653,16 @@ class REDCapPRO extends AbstractExternalModule
         }
 
         // Log configuration save attempt
-        $logParameters = json_encode($settings);
-        $this->logEvent("Configuration Saved", [
-            "parameters"  => $logParameters,
+        $logParameters = [
+            "parameters"  => json_encode($settings),
             "redcap_user" => $this->safeGetUsername(),
-            "message"     => $message,
             "success"     => is_null($message)
-        ]);
+        ];
+        // Not "message": the framework takes that as the log's message and drops it (issue #136)
+        if ( !is_null($message) ) {
+            $logParameters["validation_message"] = $message;
+        }
+        $this->logEvent("Configuration Saved", $logParameters);
 
         return $message;
     }

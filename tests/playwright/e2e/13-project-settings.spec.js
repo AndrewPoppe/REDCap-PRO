@@ -16,6 +16,7 @@ const {
     submitLogin,
     ROLE,
     SUBJECT,
+    closeSettingsDialog,
 } = require('../fixtures/rcpro');
 const { moduleUrl, versionUrl, getModuleSettings, saveModuleSettings, csrfToken, asAdmin } = require('../fixtures/redcap');
 const { config } = require('../fixtures/config');
@@ -137,14 +138,16 @@ async function openSettings(page, pid = project.pid) {
 /**
  * Click "Save Settings" and wait for the page the POST returns
  * @param {Page} page
+ * @param {{ keepDialog?: boolean }} [options] keepDialog: leave the "Settings saved" dialog open
  */
-async function saveSettings(page) {
+async function saveSettings(page, { keepDialog = false } = {}) {
     await Promise.all([
         page.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes('src%2Fsettings')),
         // By id: the button's text follows the project's language
         page.locator('#rcpro-submit-button').click(),
     ]);
     await page.waitForLoadState('load');
+    if (!keepDialog) await closeSettingsDialog(page);
     await expect(page.locator('#settings-form')).toBeVisible();
 }
 
@@ -356,8 +359,8 @@ test.describe('saving', () => {
         await snap(adminPage, 'contact filled in');
         await saveSettings(adminPage);
 
-        await adminPage.reload();
-        await expect(adminPage.locator('#settings-form')).toBeVisible();
+        // Open the page again rather than reload it: a reload would send the save again
+        await openSettings(adminPage);
         await expect(contactInput(adminPage, 'name')).toHaveValue(contact.name);
         await expect(contactInput(adminPage, 'email')).toHaveValue(contact.email);
         // The phone number is free text: there is no format check
@@ -372,23 +375,14 @@ test.describe('saving', () => {
         expect(settings['pc-phone']).toBe(contact.phone);
     });
 
-    // Module bug: the success dialog is echoed during POST handling (src/settings.php:130-137),
-    // before ProjectGeneral/header.php has loaded SweetAlert (src/settings.php:153), so the
-    // browser reports "ReferenceError: Swal is not defined". Expected: a "Settings saved"
-    // dialog after saving. Actual: no dialog; the settings are saved silently.
-    test.fixme('saving shows the "Settings saved" dialog', async ({ adminPage }) => {
+    test('saving shows the "Settings saved" dialog', async ({ adminPage }) => {
         await openSettings(adminPage);
         await fillField(contactInput(adminPage, 'phone'), `555-${Date.now() % 10000}`);
-        await saveSettings(adminPage);
+        await saveSettings(adminPage, { keepDialog: true });
         await expect(adminPage.locator('.swal2-popup.swal2-icon-success')).toContainText(TEXT.saved);
     });
 
-    // Module bug: src/settings.php:719 adds a listener to #project-header-logo-file, which only
-    // exists while custom logos are allowed system-wide. Otherwise the page's $(document).ready
-    // handler stops with "TypeError: Cannot read properties of null (reading 'addEventListener')",
-    // and the rest of it (initial state of the dependent MFA and auto-enrollment checkboxes,
-    // Language Manager buttons) never runs. Expected: no script errors.
-    test.fixme('the page loads without script errors while custom logos are not allowed', async ({ adminPage }) => {
+    test('the page loads without script errors while custom logos are not allowed', async ({ adminPage }) => {
         /** @type {string[]} */
         const errors = [];
         adminPage.on('pageerror', (error) => errors.push(error.message));
@@ -510,11 +504,7 @@ test.describe('Primary Contact Person', () => {
         await snap(participantPage, 'not enrolled page without contact');
     });
 
-    // Module bug: src/login.php:168-171 tests isset($study_contact["name"]), which is true for the
-    // empty name a cleared contact is saved with. Expected: "Please contact your study
-    // coordinator" alone, as in a project that never had a contact. Actual: the sentence ends
-    // in a colon followed by nothing.
-    test.fixme('after the contact is cleared, a login without a survey shows the plain message', async ({ adminPage, participantPage }) => {
+    test('after the contact is cleared, a login without a survey shows the plain message', async ({ adminPage, participantPage }) => {
         await saveContact(adminPage, { name: '', email: '', phone: '' });
         const participant = await createParticipant(adminPage, project.pid, { firstName: 'Clara', lastName: 'Cleared' });
         await participantPage.goto(loginUrl());
@@ -531,7 +521,7 @@ test.describe('Prevent Email Login', () => {
         await checkbox.check();
         await saveSettings(adminPage);
         try {
-            await adminPage.reload();
+            await openSettings(adminPage);
             await expect(checkbox).toBeChecked();
             expect((await getModuleSettings(adminPage, project.pid))['prevent-email-login']).toBe(true);
             await snap(adminPage, 'email login prevented');
@@ -566,11 +556,7 @@ test.describe('Prevent Email Login', () => {
         await expect(card(adminPage, TEXT.preventEmailCard)).toBeVisible();
     });
 
-    // Module bug: src/settings.php:58 writes prevent-email-login on every save, also while the
-    // card is hidden because email login is prevented system-wide; the field is then missing
-    // from the form and the project's choice becomes false. Expected: the project keeps its
-    // own setting until the card is shown again. Actual: it is switched off by any save.
-    test.fixme('a project\'s own email-login setting survives a save made while the system setting hides it', async ({ adminPage }) => {
+    test('a project\'s own email-login setting survives a save made while the system setting hides it', async ({ adminPage }) => {
         await saveModuleSettings(adminPage, project.pid, { 'prevent-email-login': true });
         await withSystemSettings(adminPage, { 'prevent-email-login-system': true }, async () => {
             await openSettings(adminPage);
@@ -772,6 +758,16 @@ test.describe('Header Logo', () => {
             await expect(logoCard.getByRole('img', { name: 'Current Logo' })).toHaveCount(0);
             await participantPage.reload();
             await expect(participantPage.locator('#rcpro-logo')).toHaveAttribute('src', /RCPro_Logo_Alternate\.svg/);
+        });
+    });
+
+    test('with custom logos allowed, a participant page opened without a project shows the default logo', async ({ adminPage, participantPage, snap }) => {
+        await withSystemSettings(adminPage, { 'allow-custom-logo-system': true }, async () => {
+            // Like the password reset link that the Control Center's Participants page emails
+            await participantPage.goto(moduleUrl('src/forgot-password', { noAuth: true }));
+            await expect(participantPage.locator('h2.title')).toBeVisible();
+            await expect(participantPage.locator('#rcpro-logo')).toHaveAttribute('src', /RCPro_Logo_Alternate\.svg/);
+            await snap(participantPage, 'page without a project');
         });
     });
 });

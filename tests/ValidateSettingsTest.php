@@ -105,6 +105,7 @@ class ValidateSettingsTest extends RedcapProTestCase
             'password length of 8'                         => [ [ 'password-length' => '8' ] ],
             'one login attempt'                            => [ [ 'login-attempts' => '1' ] ],
             'lockout of 0 seconds'                         => [ [ 'lockout-seconds' => '0' ] ],
+            'whole numbers with leading zeros'             => [ [ 'password-length' => '010', 'login-attempts' => '05', 'lockout-seconds' => '00' ] ],
             'typical values'                               => [ [
                 'warning-time' => '2', 'timeout-time' => '15', 'timeout-time-maximum' => '60',
                 'password-length' => '12', 'login-attempts' => '5', 'lockout-seconds' => '600',
@@ -190,12 +191,6 @@ class ValidateSettingsTest extends RedcapProTestCase
      */
     public function testNonNumericLimitsAreRejected(array $settings, string $expectedMessage)
     {
-        $this->markTestIncomplete(
-            'Module bug: validateSettings() should reject non-numeric limits, but accepts them because PHP 8 compares '
-            . 'a non-numeric string with a number as strings ("abc" <= 0 is false), REDCapPRO.php:1544-1561. '
-            . 'ProjectSettings then silently falls back to the defaults.'
-        );
-
         $this->assertSame($expectedMessage, $this->module->validateSettings($this->systemSettings($settings)));
     }
 
@@ -208,6 +203,9 @@ class ValidateSettingsTest extends RedcapProTestCase
             'login attempts'        => [ [ 'login-attempts' => 'abc' ], self::LOGIN_ATTEMPTS ],
             'lockout seconds'       => [ [ 'lockout-seconds' => 'abc' ], self::LOCKOUT_SECONDS ],
             'fractional password'   => [ [ 'password-length' => '8.5' ], self::PASSWORD_LENGTH ],
+            'fractional attempts'   => [ [ 'login-attempts' => '2.5' ], self::LOGIN_ATTEMPTS ],
+            'fractional lockout'    => [ [ 'lockout-seconds' => '1.5' ], self::LOCKOUT_SECONDS ],
+            'timeout maximum'       => [ [ 'timeout-time-maximum' => 'abc' ], self::TIMEOUT_MAXIMUM ],
         ];
     }
 
@@ -367,12 +365,6 @@ class ValidateSettingsTest extends RedcapProTestCase
 
     public function testRejectionReasonIsLogged()
     {
-        $this->markTestIncomplete(
-            'Module bug: validateSettings() passes the rejection reason as log parameter "message", but the framework '
-            . 'treats "message" as the log message column and drops the parameter, so the reason is never stored '
-            . '(REDCapPRO.php:1590-1595).'
-        );
-
         $this->module->validateSettings($this->systemSettings([ 'password-length' => '7' ]));
 
         $logId  = (int) $this->findLogs('Configuration Saved')[0]['log_id'];

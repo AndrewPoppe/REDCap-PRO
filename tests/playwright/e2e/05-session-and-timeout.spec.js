@@ -7,7 +7,7 @@
  * session never live side by side in one browser.
  */
 const { test, expect } = require('../fixtures/test');
-const { createTestProject, createParticipant, loginOnSurvey, swal, newParticipantContext } = require('../fixtures/rcpro');
+const { createTestProject, createParticipant, loginOnSurvey, swal, newParticipantContext, closeSettingsDialog } = require('../fixtures/rcpro');
 const { moduleUrl, versionUrl, storageStatePath, getModuleSettings, saveModuleSettings, login } = require('../fixtures/redcap');
 const { config } = require('../fixtures/config');
 
@@ -114,8 +114,9 @@ async function reloadedSurveyTimers(page) {
  * Save the project's timeout on the REDCap-PRO Settings page
  * @param {import('@playwright/test').Page} adminPage
  * @param {string} value
+ * @param {{ keepDialog?: boolean }} [options] keepDialog: leave the "Settings saved" dialog open
  */
-async function submitProjectTimeout(adminPage, value) {
+async function submitProjectTimeout(adminPage, value, { keepDialog = false } = {}) {
     await adminPage.goto(moduleUrl('src/settings', { pid: project.pid }));
     const input = adminPage.locator('input[name="timeout-time"]');
     await input.fill(value);
@@ -125,6 +126,7 @@ async function submitProjectTimeout(adminPage, value) {
         adminPage.locator('#rcpro-submit-button').click(),
     ]);
     await adminPage.waitForLoadState('load');
+    if (!keepDialog) await closeSettingsDialog(adminPage);
     return input;
 }
 
@@ -206,12 +208,9 @@ test.describe('timeout settings', () => {
         await snap(participantPage, 'survey with the project timeout');
     });
 
-    // Module bug: src/settings.php:127-134 prints the "Settings saved" Swal.fire() script before
-    // ProjectGeneral/header.php has loaded SweetAlert (it ends up above <!DOCTYPE>), so the page
-    // throws "Swal is not defined" and the confirmation never appears. The settings are saved.
-    test.fixme('saving the Settings page confirms with "Settings saved"', async ({ adminPage }) => {
+    test('saving the Settings page confirms with "Settings saved"', async ({ adminPage }) => {
         await saveModuleSettings(adminPage, null, { 'allow-project-timeout-time-override': true, 'timeout-time': 4, 'timeout-time-maximum': 10 });
-        await submitProjectTimeout(adminPage, '6');
+        await submitProjectTimeout(adminPage, '6', { keepDialog: true });
         await expect(swal(adminPage).locator('.swal2-title')).toHaveText(TEXT.settingsSaved);
     });
 

@@ -209,12 +209,7 @@ test.describe('project settings', () => {
         await snap(participantPage, 'email only in a project without the authenticator app');
     });
 
-    // Module bug: src/settings.php:719 adds a listener to #project-header-logo-file, which only
-    // exists when custom logos are allowed system-wide (allow-custom-logo-system). Without it the
-    // $(document).ready handler throws ("Cannot read properties of null") before it reaches
-    // src/settings.php:747-751. Expected: "Allow MFA Authenticator App" starts disabled while MFA
-    // is unticked. Actual: it starts enabled (the self-registration checkboxes are affected alike).
-    test.fixme('the authenticator-app checkbox starts disabled on a project without MFA', async ({ adminPage }) => {
+    test('the authenticator-app checkbox starts disabled on a project without MFA', async ({ adminPage }) => {
         const settingsProject = await createTestProject(adminPage, { title: 'MFA authenticator checkbox' });
         await adminPage.goto(moduleUrl('src/settings', { pid: settingsProject.pid }));
         await expect(adminPage.locator('#settings-form')).toBeVisible();
