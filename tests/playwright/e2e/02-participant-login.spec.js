@@ -13,6 +13,7 @@ const {
     loginOnSurvey,
     swal,
     unique,
+    newParticipantContext,
 } = require('../fixtures/rcpro');
 const { moduleUrl, storageStatePath, getModuleSettings, saveModuleSettings } = require('../fixtures/redcap');
 
@@ -444,6 +445,32 @@ test.describe('lockouts', () => {
             { message: 'IP LOCKOUT' },
             { message: 'Login Attempted - IP Locked Out', username: regular.username },
         ]);
+    });
+
+    // GHSA-266g-45ww-cgmq: the address comes from REDCap, not from headers the browser sends
+    test('a Client-IP header with a new address for each attempt does not get around the address lockout', async ({ browser, participantPage: page, adminPage }) => {
+        const origin = new URL(project.surveyUrl).origin;
+        let attempt = 0;
+        await page.route((url) => url.origin === origin, (route) => route.continue({
+            headers: { ...route.request().headers(), 'X-Forwarded-For': clientIp(page), 'Client-IP': `203.0.113.${++attempt}` },
+        }));
+        await page.goto(project.surveyUrl);
+        await attemptLogin(page, `nobody-${unique()}`, 'Wr0ng!Passw0rd');
+        await expectLoginError(page, invalidLogin(2));
+        await attemptLogin(page, `nobody-${unique()}`, 'Wr0ng!Passw0rd');
+        await expectLoginError(page, invalidLogin(1));
+        await attemptLogin(page, `nobody-${unique()}`, 'Wr0ng!Passw0rd');
+        await expectLoginError(page, invalidLoginLockedFor(300));
+        await attemptLogin(page, regular.username, /** @type {string} */ (regular.password));
+        await expectLoginError(page, LOCKED_OUT);
+
+        // The addresses the header named are not locked out
+        const namedContext = await newParticipantContext(browser, { clientIp: '203.0.113.1' });
+        const named = await namedContext.newPage();
+        await loginOnSurvey(named, project.surveyUrl, regular);
+        await expect(named).toHaveURL(project.surveyUrl);
+        await namedContext.close();
+        await expectLoginEvents(adminPage, clientIp(page), [{ message: 'Locked out IP address' }]);
     });
 
     test('failed attempts from the IP address and for the username are not added up: the higher count decides', async ({ participantPage: page, newParticipantPage, adminPage, snap }) => {

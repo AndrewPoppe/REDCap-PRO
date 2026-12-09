@@ -97,13 +97,58 @@ class LoginHelper
     }
 
     /**
-     * Gets the IP address in an easy way
-     * 
-     * @return string - the ip address
+     * Gets the client's IP address for the login lockout and the logs
+     *
+     * Headers sent by the client (Client-IP, X-Forwarded-For) are not trusted on their own
+     * (GHSA-266g-45ww-cgmq). From REDCap 17.6.7, REDCap's own client address is used: it reads
+     * X-Forwarded-For only from the trusted proxies configured in the Control Center.
+     *
+     * Older versions of REDCap read the header from anyone. There the connecting address is used,
+     * unless the administrator has turned on "Use X-Forwarded-For" (REDCap is behind a proxy).
+     * Then the right-most address in the header is used: the one the proxy in front of REDCap
+     * added, which the client cannot choose.
+     *
+     * @return string - the ip address, or "" if there is none
      */
     public function getIPAddress()
     {
-        return $_SERVER['HTTP_CLIENT_IP'] ?? $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'];
+        if ( method_exists(\System::class, 'isValidTrustedProxyList') ) {
+            try {
+                return (string) \System::clientIpAddress();
+            } catch ( \Throwable $e ) {
+                $this->module->logError("Error getting the client IP address", $e);
+            }
+        }
+        $remote = $_SERVER['REMOTE_ADDR'] ?? '';
+        $remote = is_string($remote) && filter_var($remote, FILTER_VALIDATE_IP) ? $remote : '';
+        $header = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? '';
+        if ( $remote !== '' && (string) ($GLOBALS['use_xforwardedfor_ip'] ?? '0') === '1' && is_string($header) && $header !== '' ) {
+            $entries = explode(',', $header);
+            $last    = trim((string) end($entries));
+            if ( filter_var($last, FILTER_VALIDATE_IP) ) {
+                return $last;
+            }
+        }
+        return $remote;
+    }
+
+    /**
+     * Reads the ip_lockouts system setting, leaving out entries that no longer matter: no
+     * lockout running and no failed attempt within the lockout duration
+     *
+     * @return array<string, array> entries by IP address
+     */
+    private function getIpLockouts() : array
+    {
+        $ipLockouts = json_decode((string) $this->module->getSystemSetting('ip_lockouts'), true);
+        if ( !is_array($ipLockouts) ) {
+            return [];
+        }
+        $since = time() - $this->settings->getLockoutDurationSeconds();
+        return array_filter($ipLockouts, function ($ipStat) use ($since) {
+            return is_array($ipStat)
+                && ($this->isIpStatLockedOut($ipStat) || (int) ($ipStat["last_attempt_ts"] ?? 0) > $since);
+        });
     }
 
     /**
@@ -118,10 +163,7 @@ class LoginHelper
      */
     public function incrementFailedIp(string $ip)
     {
-        if ( $this->module->getSystemSetting('ip_lockouts') === null ) {
-            $this->module->setSystemSetting('ip_lockouts', json_encode(array()));
-        }
-        $ipLockouts = json_decode($this->module->getSystemSetting('ip_lockouts'), true);
+        $ipLockouts = $this->getIpLockouts();
         if ( isset($ipLockouts[$ip]) ) {
             $ipStat = $ipLockouts[$ip];
         } else {
@@ -137,7 +179,8 @@ class LoginHelper
         }
 
         // The first failure from an address counts as well (issue #126)
-        $ipStat["attempts"] = $attempts + 1;
+        $ipStat["attempts"]        = $attempts + 1;
+        $ipStat["last_attempt_ts"] = time();
         if ( $ipStat["attempts"] >= $loginAttempts ) {
             $ipStat["lockout_ts"] = time() + $this->settings->getLockoutDurationSeconds();
             $this->module->logEvent("Locked out IP address", [
@@ -160,18 +203,8 @@ class LoginHelper
     public function resetFailedIp(string $ip)
     {
         try {
-            if ( $this->module->getSystemSetting('ip_lockouts') === null ) {
-                $this->module->setSystemSetting('ip_lockouts', json_encode(array()));
-            }
-            $ipLockouts = json_decode($this->module->getSystemSetting('ip_lockouts'), true);
-            if ( isset($ipLockouts[$ip]) ) {
-                $ipStat = $ipLockouts[$ip];
-            } else {
-                $ipStat = array();
-            }
-            $ipStat["attempts"]   = 0;
-            $ipStat["lockout_ts"] = NULL;
-            $ipLockouts[$ip]      = $ipStat;
+            $ipLockouts = $this->getIpLockouts();
+            unset($ipLockouts[$ip]);
             $this->module->setSystemSetting('ip_lockouts', json_encode($ipLockouts));
             return TRUE;
         } catch ( \Exception $e ) {
@@ -189,10 +222,7 @@ class LoginHelper
      */
     private function checkIpAttempts(string $ip)
     {
-        if ( $this->module->getSystemSetting('ip_lockouts') === null ) {
-            $this->module->setSystemSetting('ip_lockouts', json_encode(array()));
-        }
-        $ipLockouts = json_decode($this->module->getSystemSetting('ip_lockouts'), true);
+        $ipLockouts = $this->getIpLockouts();
         if ( isset($ipLockouts[$ip]) ) {
             $ipStat = $ipLockouts[$ip];
             if ( isset($ipStat["attempts"]) ) {
@@ -211,10 +241,7 @@ class LoginHelper
      */
     public function checkIpLockedOut(string $ip)
     {
-        if ( $this->module->getSystemSetting('ip_lockouts') === null ) {
-            $this->module->setSystemSetting('ip_lockouts', json_encode(array()));
-        }
-        $ipLockouts = json_decode($this->module->getSystemSetting('ip_lockouts'), true);
+        $ipLockouts = $this->getIpLockouts();
         $ipStat     = $ipLockouts[$ip] ?? null;
 
         if ( is_array($ipStat) && $this->isIpStatLockedOut($ipStat) ) {

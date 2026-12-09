@@ -57,17 +57,21 @@ class LoginHelperTest extends RedcapProTestCase
 
     // IP address
 
+    // GHSA-266g-45ww-cgmq: headers the client sends are not its address
     public static function ipHeaders() : array
     {
         return [
-            'client ip wins'           => [ [ 'HTTP_CLIENT_IP' => '198.51.100.1', 'HTTP_X_FORWARDED_FOR' => '198.51.100.2', 'REMOTE_ADDR' => '198.51.100.3' ], '198.51.100.1' ],
-            'forwarded for before remote' => [ [ 'HTTP_X_FORWARDED_FOR' => '198.51.100.2', 'REMOTE_ADDR' => '198.51.100.3' ], '198.51.100.2' ],
-            'remote address only'      => [ [ 'REMOTE_ADDR' => '198.51.100.3' ], '198.51.100.3' ],
+            'client ip header is ignored'      => [ [ 'HTTP_CLIENT_IP' => '198.51.100.1', 'HTTP_X_FORWARDED_FOR' => '198.51.100.2', 'REMOTE_ADDR' => '198.51.100.3' ], '198.51.100.3' ],
+            'forwarded for header is ignored'  => [ [ 'HTTP_X_FORWARDED_FOR' => '198.51.100.2', 'REMOTE_ADDR' => '198.51.100.3' ], '198.51.100.3' ],
+            'remote address only'              => [ [ 'REMOTE_ADDR' => '198.51.100.3' ], '198.51.100.3' ],
+            'IPv6 remote address'              => [ [ 'REMOTE_ADDR' => '2001:db8::1' ], '2001:db8::1' ],
+            'no remote address'                => [ [ 'HTTP_CLIENT_IP' => '198.51.100.1' ], '' ],
+            'remote address that is not an IP' => [ [ 'REMOTE_ADDR' => 'not an ip' ], '' ],
         ];
     }
 
     /** @dataProvider ipHeaders */
-    public function testGetIpAddressPrefersProxyHeaders(array $headers, string $expected)
+    public function testGetIpAddressUsesTheConnectingAddress(array $headers, string $expected)
     {
         unset($_SERVER['HTTP_CLIENT_IP'], $_SERVER['HTTP_X_FORWARDED_FOR'], $_SERVER['REMOTE_ADDR']);
         $_SERVER = array_merge($_SERVER, $headers);
@@ -375,6 +379,53 @@ class LoginHelperTest extends RedcapProTestCase
 
         $this->assertFalse($this->login->checkIpLockedOut(self::IP));
         $this->assertSame(0, $this->login->checkAttempts(null, self::IP));
+    }
+
+    public function testSuccessfulLoginRemovesTheIpFromTheLockoutList()
+    {
+        $this->configureLockout(5);
+        $this->failFromIp(self::IP, 2);
+        $this->failFromIp(self::OTHER_IP, 1);
+
+        $this->login->resetFailedIp(self::IP);
+
+        $lockouts = json_decode($this->module->getSystemSetting('ip_lockouts'), true);
+        $this->assertSame([ self::OTHER_IP ], array_keys($lockouts));
+    }
+
+    // GHSA-266g-45ww-cgmq: the list of addresses does not grow without end
+    public function testAddressesWithoutRecentFailuresOrALockoutAreDropped()
+    {
+        $this->configureLockout(3, 60);
+        $this->module->setSystemSetting('ip_lockouts', json_encode([
+            '198.51.100.1' => [ 'attempts' => 1, 'lockout_ts' => null, 'last_attempt_ts' => time() - 61 ],
+            '198.51.100.2' => [ 'attempts' => 2 ],
+            '198.51.100.3' => [ 'attempts' => 3, 'lockout_ts' => time() - 1, 'last_attempt_ts' => time() - 120 ],
+            '198.51.100.4' => [ 'attempts' => 3, 'lockout_ts' => time() + 30, 'last_attempt_ts' => time() - 120 ],
+            '198.51.100.5' => [ 'attempts' => 1, 'lockout_ts' => null, 'last_attempt_ts' => time() - 10 ],
+            '198.51.100.6' => 'not an entry',
+        ]));
+
+        $this->failFromIp(self::IP, 1);
+
+        $lockouts = json_decode($this->module->getSystemSetting('ip_lockouts'), true);
+        $this->assertEqualsCanonicalizing([ '198.51.100.4', '198.51.100.5', self::IP ], array_keys($lockouts));
+        $this->assertNotFalse($this->login->checkIpLockedOut('198.51.100.4'));
+        $this->assertSame(1, $this->login->checkAttempts(null, '198.51.100.5'));
+        $this->assertSame(0, $this->login->checkAttempts(null, '198.51.100.1'));
+    }
+
+    public function testFailuresSpreadOverLessThanTheLockoutDurationStillAddUp()
+    {
+        $this->configureLockout(3, 60);
+        $this->failFromIp(self::IP, 2);
+        $lockouts = json_decode($this->module->getSystemSetting('ip_lockouts'), true);
+        $lockouts[self::IP]['last_attempt_ts'] = time() - 50;
+        $this->module->setSystemSetting('ip_lockouts', json_encode($lockouts));
+
+        $this->failFromIp(self::IP, 1);
+
+        $this->assertNotFalse($this->login->checkIpLockedOut(self::IP));
     }
 
     public function testSingleAllowedAttemptLocksTheIpOnTheFirstFailure()

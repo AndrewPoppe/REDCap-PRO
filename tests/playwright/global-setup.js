@@ -4,13 +4,14 @@
  *   1. works out the REDCap version when REDCAP_VERSION was not given,
  *   2. logs each REDCap test user in and saves the browser state, so tests start logged in,
  *   3. creates a super API token for the administrator (used to create test projects),
- *   4. enables REDCap-PRO system-wide.
+ *   4. enables REDCap-PRO system-wide,
+ *   5. lets REDCap read participant browsers' client addresses from X-Forwarded-For.
  * Values discovered here reach the test workers through environment variables.
  */
 const fs = require('fs');
 const { chromium } = require('@playwright/test');
 const { config } = require('./fixtures/config');
-const { login, storageStatePath, getSuperToken, enableModuleSystemWide } = require('./fixtures/redcap');
+const { login, storageStatePath, getSuperToken, enableModuleSystemWide, trustTestProxies } = require('./fixtures/redcap');
 
 async function waitForRedcap() {
     const deadline = Date.now() + 180000;
@@ -56,6 +57,7 @@ module.exports = async () => {
             if (user.username === config.users.admin.username) {
                 process.env.REDCAP_SUPER_TOKEN = await getSuperToken(page, user.username);
                 await enableModuleSystemWide(page);
+                await trustTestProxies(page);
             }
             await context.storageState({ path: storageStatePath(user.username) });
             await context.close();
