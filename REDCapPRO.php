@@ -321,8 +321,44 @@ class REDCapPRO extends AbstractExternalModule
                 break;
             }
         }
+        // Entry names such as modules//redcap_pro/settings.json or modules/x/../redcap_pro/settings.json
+        // only become this module's folder when the zip is extracted (GHSA-3jmf-2fcm-qgj6), so also
+        // extract it as the framework does and look at the module folders it would import
+        if ( !$found ) {
+            $found = $this->zipExtractsToThisModule($zip);
+        }
         $zip->close();
         return $found;
+    }
+
+    /**
+     * Whether extracting the zip the way the External Modules settings import does
+     * (ExternalModules::extractExcludingExtensions(), then the folders in modules/) gives a folder
+     * for this module. When that cannot be checked, the answer is yes.
+     *
+     * @param \ZipArchive $zip
+     * @return bool
+     */
+    private function zipExtractsToThisModule(\ZipArchive $zip) : bool
+    {
+        $extractionPath = null;
+        try {
+            $extractionPath = \ExternalModules\ExternalModules::createTempDir();
+            \ExternalModules\ExternalModules::extractExcludingExtensions($zip, [ 'php', 'htaccess' ], $extractionPath);
+            foreach ( glob($extractionPath . "/modules/*") ?: [] as $prefixPath ) {
+                if ( strcasecmp(basename($prefixPath), $this->PREFIX) === 0 ) {
+                    return true;
+                }
+            }
+            return false;
+        } catch ( \Throwable $e ) {
+            $this->logError("Error checking a settings import", $e);
+            return true;
+        } finally {
+            if ( $extractionPath !== null ) {
+                \ExternalModules\ExternalModules::rrmdir($extractionPath);
+            }
+        }
     }
 
     /**

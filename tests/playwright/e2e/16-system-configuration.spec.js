@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { test, expect } = require('../fixtures/test');
 const { config } = require('../fixtures/config');
+const { readZip, writeZip } = require('../fixtures/zip');
 const {
     versionUrl,
     moduleUrl,
@@ -556,5 +557,35 @@ test.describe('A non-admin project user and the External Modules pages', () => {
 
         await importZip(adminPage);
         expect((await getModuleSettings(adminPage, project.pid)).monitors ?? []).not.toContain(bob);
+    });
+
+    // GHSA-3jmf-2fcm-qgj6: entry names that only become modules/<prefix>/ when the zip is extracted
+    test('a non-admin cannot import REDCap-PRO project settings by giving the zip entries unusual paths', async ({ adminPage, userPage }) => {
+        const bob = config.users.bob.username;
+        await adminPage.goto(versionUrl(`ExternalModules/manager/project.php?pid=${project.pid}`));
+        const exported = await adminPage.request.post(versionUrl(`ExternalModules/manager/ajax/export-settings.php?pid=${project.pid}`), {
+            form: { 'prefixes[]': config.modulePrefix, redcap_csrf_token: await csrfToken(adminPage) },
+        });
+        expect(await exported.json()).toHaveProperty('downloadUrl');
+        const entries = readZip(await (await adminPage.request.get(versionUrl(`ExternalModules/manager/ajax/download-exported-settings.php?pid=${project.pid}`))).body());
+        const moduleFolder = `modules/${config.modulePrefix}/`;
+        expect(entries.map((entry) => entry.name)).toContain(`${moduleFolder}settings.json`);
+
+        // After the export bob becomes a monitor: importing the export would remove him again
+        await setStaffRoles(adminPage, project.pid, { [config.users.admin.username]: ROLE.MANAGER, alice: ROLE.MANAGER, bob: ROLE.MONITOR });
+
+        const alicePage = await userPage(alice);
+        await alicePage.goto(versionUrl(`ExternalModules/manager/project.php?pid=${project.pid}`));
+        for (const folder of [`modules//${config.modulePrefix}/`, `modules/./${config.modulePrefix}/`, `modules/other_module/../${config.modulePrefix}/`]) {
+            const zip = writeZip(entries.map(({ name, data }) => ({ name: name.startsWith(moduleFolder) ? folder + name.slice(moduleFolder.length) : name, data })));
+            const response = await alicePage.request.post(versionUrl(`ExternalModules/manager/ajax/import-settings.php?pid=${project.pid}`), {
+                multipart: {
+                    file: { name: 'settings.zip', mimeType: 'application/zip', buffer: zip },
+                    redcap_csrf_token: await csrfToken(alicePage),
+                },
+            });
+            expect(JSON.parse(await response.text()), folder).toEqual({ message: 'REDCapPRO settings can only be imported by a REDCap administrator.' });
+            expect((await getModuleSettings(adminPage, project.pid)).monitors, folder).toContain(bob);
+        }
     });
 });

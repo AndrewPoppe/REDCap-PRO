@@ -511,6 +511,13 @@ class ValidateSettingsTest extends RedcapProTestCase
             'another module only'               => [ [ 'modules/other_module/settings.json' ], false ],
             'module whose prefix starts alike'  => [ [ 'modules/redcap_pro_extra/settings.json' ], false ],
             'not under modules/'                => [ [ 'redcap_pro/settings.json' ], false ],
+            // GHSA-3jmf-2fcm-qgj6: names that only become modules/redcap_pro/ when the zip is extracted
+            'double slash'                      => [ [ 'modules//redcap_pro/settings.json' ], true ],
+            'dot segment'                       => [ [ 'modules/./redcap_pro/settings.json' ], true ],
+            'dot-dot segment'                   => [ [ 'modules/x/../redcap_pro/settings.json' ], true ],
+            'dot-dot after another module'      => [ [ 'modules/other_module/../redcap_pro/settings.json' ], true ],
+            'several slashes and dots'          => [ [ './/modules/.//redcap_pro//settings.json' ], true ],
+            'other module with odd path'        => [ [ 'modules//other_module/settings.json' ], false ],
         ];
     }
 
