@@ -9,6 +9,7 @@ class APIParticipantEnroll extends APIHandler
     public array $errorMessages = [];
     private array $emails = [];
     private array $usernames = [];
+    private array $participantIds = [];
     private array $dags = [];
     public function __construct(REDCapPRO $module, array $payload)
     {
@@ -22,9 +23,9 @@ class APIParticipantEnroll extends APIHandler
         foreach ( $this->actionData as $key => $user ) {
             $this->userValid = true;
 
-            $username = trim($user['username']);
+            $username = trim((string) ($user['username'] ?? ''));
             $this->checkUsername($username);
-            $email = trim($user['email']);
+            $email = trim((string) ($user['email'] ?? ''));
             $this->checkEmail($email);
 
             if ( empty($username) && empty($email) ) {
@@ -43,6 +44,7 @@ class APIParticipantEnroll extends APIHandler
                 if ( $rcpro_participant_id === null ) {
                     $this->errorMessages[] = "Username is not associated with a REDCapPRO participant: $username";
                     $this->userValid       = false;
+                    $this->valid           = false;
                     continue;
                 }
                 $email = $participantHelper->getEmail($rcpro_participant_id);
@@ -51,12 +53,20 @@ class APIParticipantEnroll extends APIHandler
                 if ( $rcpro_participant_id === null ) {
                     $this->errorMessages[] = "Email is not associated with a REDCapPRO participant: $email";
                     $this->userValid       = false;
+                    $this->valid           = false;
                     continue;
                 }
                 $username = $participantHelper->getUsername($rcpro_participant_id);
             }
 
-            $dag = (int) trim($user['dag']);
+            // The same participant, once by username and once by email
+            if ( $this->userValid && in_array((int) $rcpro_participant_id, $this->participantIds, true) ) {
+                $this->errorMessages[] = "Duplicate participant: $username";
+                $this->userValid       = false;
+            }
+            $this->participantIds[] = (int) $rcpro_participant_id;
+
+            $dag = (int) trim((string) ($user['dag'] ?? ''));
             $this->checkDag($dag);
             $this->checkEnrollment($email);
             $this->checkActiveStatus($email);
@@ -110,11 +120,11 @@ class APIParticipantEnroll extends APIHandler
         if ( !filter_var($email, FILTER_VALIDATE_EMAIL) ) {
             $this->errorMessages[] = "Invalid email address: $email";
             $this->userValid       = false;
-        } elseif ( in_array($email, $this->emails, true) ) {
+        } elseif ( in_array(strtolower($email), $this->emails, true) ) {
             $this->errorMessages[] = "Duplicate email address: $email";
             $this->userValid       = false;
         }
-        $this->emails[] = $email;
+        $this->emails[] = strtolower($email);
     }
 
     private function checkDag(int $dag) : void
@@ -165,7 +175,7 @@ class APIParticipantEnroll extends APIHandler
             foreach ( $this->users as $user ) {
                 $rcpro_participant_id = $user['rcpro_participant_id'];
                 $participantHelper    = new ParticipantHelper($this->module);
-                $rcpro_username       = $rcpro_username ?? $participantHelper->getUsername($rcpro_participant_id);
+                $rcpro_username       = $participantHelper->getUserName($rcpro_participant_id);
                 $dagId                = $user['dag'] === '[No Assignment]' ? null : (int) $user['dag'];
                 $projectHelper        = new ProjectHelper($this->module);
                 $result               = $projectHelper->enrollParticipant($rcpro_participant_id, $this->project->getProjectId(), $dagId, $rcpro_username);
@@ -179,9 +189,8 @@ class APIParticipantEnroll extends APIHandler
                     ]);
                     $success = false;
                 }
-
-                $this->module->logEvent("Registered participant via API", [ 'redcap_user' => $this->module->safeGetUsername(), 'data' => json_encode($this->users, JSON_PRETTY_PRINT) ]);
             }
+            $this->module->logEvent("Enrolled participants via API", [ 'redcap_user' => $this->module->safeGetUsername(), 'data' => json_encode($this->users, JSON_PRETTY_PRINT) ]);
         } catch ( \Throwable $e ) {
             $success = false;
             $this->module->logError("Error registering users via API", $e);

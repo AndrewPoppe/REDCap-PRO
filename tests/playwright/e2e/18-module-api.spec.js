@@ -44,6 +44,7 @@ const TEXT = {
     noImportRight: 'You do not have API Import privileges in this project',
     expired: 'Your privileges have expired for this project',
     noData: 'No import data provided',
+    notAnArray: 'The data must be a JSON array of participant objects',
     noValidUsers: 'There were no valid users in the json payload',
     missingNames: 'All users must have first name, last name, and email address',
     noUsernameOrEmail: 'All users must have either a username or email address',
@@ -76,24 +77,19 @@ let previousApiSystemSetting;
  * @typedef {Object} ApiResult
  * @property {number} status HTTP status
  * @property {string} text   raw body
- * @property {any} value     the body's JSON value; for a refused payload, the error object
- * @property {string[]} [messages] the validation messages that precede the error object of a refused payload
+ * @property {any} value     the body's JSON value
  */
 
 /**
- * Parse an API response body. A refused payload is answered with the JSON array of
- * validation messages directly followed by a JSON error object (see the test of that below),
- * so the body is split there when it is not a single JSON document.
+ * Parse an API response body, which is always one JSON document
  * @param {string} text
- * @returns {{value: any, messages?: string[]}}
+ * @returns {{value: any}}
  */
 function parseBody(text) {
     try {
         return { value: JSON.parse(text) };
     } catch (error) {
-        const boundary = text.search(/\]\s*\{/);
-        if (boundary < 0) throw new Error(`The API response is not JSON: ${text}`);
-        return { messages: JSON.parse(text.slice(0, boundary + 1)), value: JSON.parse(text.slice(boundary + 1)) };
+        throw new Error(`The API response is not JSON: ${text}`);
     }
 }
 
@@ -130,8 +126,7 @@ function api(token, action, participants) {
  * @param {string[]} messages
  */
 function expectRefusedPayload(result, messages) {
-    expect(result.value).toEqual({ error: TEXT.invalidPayload });
-    expect(result.messages).toEqual(messages);
+    expect(result.value).toEqual({ error: TEXT.invalidPayload, messages });
 }
 
 /**
@@ -380,7 +375,6 @@ test.describe('authentication', () => {
         const registered = newParticipant('disclosed');
         await registerViaApi(mail, [registered]);
         const result = await api(tokens[STAFF.monitor], 'register', [{ ...newParticipant('probe'), email: registered.email }]);
-        expect(result.messages).toBeUndefined();
         expect(result.value).toEqual({ error: TEXT.noRole });
     });
 });
@@ -454,6 +448,15 @@ test.describe('register', () => {
         const result = await api(project.token, 'register', [fresh, { ...newParticipant('again'), email: existing.email }]);
         expectRefusedPayload(result, [`Email address already exists: ${existing.email}`]);
         await mail.expectNoEmail({ to: fresh.email, since }, 1000);
+    });
+
+    test('the same email twice in one request, in different case, is refused', async ({ mail }) => {
+        const first = newParticipant('dupcase');
+        const second = { ...newParticipant('dupcase2'), email: first.email.toUpperCase() };
+        const since = Date.now();
+        const result = await api(project.token, 'register', [first, second]);
+        expectRefusedPayload(result, [`Duplicate email address: ${second.email}`]);
+        await mail.expectNoEmail({ to: first.email, since }, 1000);
     });
 
     test('the same email twice in one request is refused', async () => {
@@ -548,16 +551,14 @@ test.describe('enroll', () => {
         expectRefusedPayload(result, [`Email is not associated with a REDCapPRO participant: ${email}`, TEXT.noValidUsers]);
     });
 
-    test.fixme('an unknown username next to a valid one refuses the whole request', async ({ adminPage, mail }) => {
-        // Module bug: src/classes/APIParticipantEnroll.php:42-55
-        // Expected (README: invalid data cancels the import, as for every other validation
-        // message): the request is refused and nobody is enrolled. Actual: the response is
-        // `true` and the valid participant is enrolled, because the unknown-participant branch
-        // `continue`s before `$this->valid = false` (src/classes/APIParticipantEnroll.php:42-55).
+    test('an unknown username next to a valid one refuses the whole request', async ({ adminPage, mail }) => {
         const participant = newParticipant('mixed');
         const [username] = await registerViaApi(mail, [participant]);
-        const result = await api(project.token, 'enroll', [{ username }, { username: '000-00-000' }]);
+        let result = await api(project.token, 'enroll', [{ username }, { username: '000-00-000' }]);
         expectRefusedPayload(result, ['Username is not associated with a REDCapPRO participant: 000-00-000']);
+        const email = uniqueEmail('api.unknown');
+        result = await api(project.token, 'enroll', [{ username }, { email }]);
+        expectRefusedPayload(result, [`Email is not associated with a REDCapPRO participant: ${email}`]);
         expect(entryOf(await openManagePage(adminPage, username), username)).toBeUndefined();
     });
 
@@ -594,6 +595,14 @@ test.describe('enroll', () => {
         expectRefusedPayload(result, [`Duplicate email address: ${participant.email}`]);
     });
 
+    test('the same participant once by username and once by email is refused', async ({ adminPage, mail }) => {
+        const participant = newParticipant('twoways');
+        const [username] = await registerViaApi(mail, [participant]);
+        const result = await api(project.token, 'enroll', [{ username }, { email: participant.email }]);
+        expectRefusedPayload(result, [`Duplicate participant: ${username}`]);
+        expect(entryOf(await openManagePage(adminPage, username), username)).toBeUndefined();
+    });
+
     test('a Normal User in a DAG may enroll only into their own DAG', async ({ userPage, mail, snap }) => {
         const participant = newParticipant('bobenroll');
         const [username] = await registerViaApi(mail, [participant]);
@@ -611,12 +620,7 @@ test.describe('enroll', () => {
         await snap(bobPage, 'bob enrolled the participant into DAG 1');
     });
 
-    test.fixme('each enrollment of a multi-participant request is logged with that participant\'s username', async ({ adminPage, mail, snap }) => {
-        // Module bug: src/classes/APIParticipantEnroll.php:168
-        // Expected: the "Enrolled Participant" log of every participant carries their own
-        // username. Actual: `$rcpro_username = $rcpro_username ?? ...` keeps the first
-        // participant's username for the rest of the loop (src/classes/APIParticipantEnroll.php:168),
-        // so the second participant's enrollment is logged under the first one's username.
+    test('each enrollment of a multi-participant request is logged with that participant\'s username', async ({ adminPage, mail, snap }) => {
         const first = newParticipant('logfirst');
         const second = newParticipant('logsecond');
         const [username1, username2] = await registerViaApi(mail, [first, second]);
@@ -655,18 +659,31 @@ test.describe('malformed requests', () => {
     test('a single participant object instead of an array is refused and nobody is registered', async ({ mail }) => {
         const participant = newParticipant('notarray');
         const since = Date.now();
-        const result = await callApi({ token: project.token, action: 'register', data: JSON.stringify(participant) });
-        expect(result.value).toEqual({ error: expect.any(String) });
+        let result = await callApi({ token: project.token, action: 'register', data: JSON.stringify(participant) });
+        expect(result.value).toEqual({ error: TEXT.notAnArray });
+        result = await callApi({ token: project.token, action: 'enroll', data: JSON.stringify({ email: participant.email }) });
+        expect(result.value).toEqual({ error: TEXT.notAnArray });
+        result = await callApi({ token: project.token, action: 'register', data: JSON.stringify(['not a participant']) });
+        expect(result.value).toEqual({ error: TEXT.notAnArray });
         await mail.expectNoEmail({ to: participant.email, since }, 1000);
     });
 
-    test.fixme('a refused payload is answered with a single JSON document', async () => {
-        // Module bug: src/api.php:25-28
-        // Expected: an API client can parse every response as JSON. Actual: src/api.php:25-28
-        // echoes the array of validation messages and then src/api.php:31-33 echoes the error
-        // object, so the body is two JSON documents back to back, e.g.
-        // `["Invalid DAG: 999999", ...]{"error": "Invalid API payload"}`, which JSON.parse rejects.
+    test('a participant field holding a list or an object is refused with a clear message and nobody is registered', async ({ mail }) => {
+        const participant = newParticipant('nested');
+        const since = Date.now();
+        for (const data of [
+            [{ ...participant, email: [participant.email] }],
+            [{ ...participant, fname: { first: 'Api' } }],
+            [['Api', 'nested', participant.email]],
+        ]) {
+            const result = await api(project.token, 'register', /** @type {any} */ (data));
+            expect(result.value, JSON.stringify(data)).toEqual({ error: TEXT.notAnArray });
+        }
+        await mail.expectNoEmail({ to: participant.email, since }, 1000);
+    });
+
+    test('a refused payload is answered with a single JSON document', async () => {
         const result = await api(project.token, 'register', [newParticipant('onejson', { enroll: 'Y', dag: 999999 })]);
-        expect(() => JSON.parse(result.text)).not.toThrow();
+        expect(JSON.parse(result.text)).toEqual({ error: TEXT.invalidPayload, messages: expect.arrayContaining(['Invalid DAG: 999999']) });
     });
 });

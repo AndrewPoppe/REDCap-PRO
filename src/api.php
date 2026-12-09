@@ -35,14 +35,17 @@ try {
     // check depending on whether they are registered
     $apiHandler->contentsValid();
     if ( !$apiHandler->valid ) {
-        echo json_encode($apiHandler->errorMessages, JSON_PRETTY_PRINT);
+        $validationMessages = $apiHandler->errorMessages;
         throw new \Error($module->tt("api_error3"));
     }
 } catch ( \Throwable $e ) {
     $module->logError("Error using API", $e);
-    echo json_encode([
-        "error" => $e->getMessage(),
-    ], JSON_PRETTY_PRINT);
+    // One JSON document, with the validation messages of a refused payload
+    $response = [ "error" => $e->getMessage() ];
+    if ( isset($validationMessages) ) {
+        $response["messages"] = $validationMessages;
+    }
+    echo json_encode($response, JSON_PRETTY_PRINT);
     return;
 }
 

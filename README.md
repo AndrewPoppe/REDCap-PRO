@@ -424,6 +424,18 @@ This module provides an API for interacting with **REDCapPRO**. Using this API i
 3. **data**: A JSON encoded array of participants. Details about the format of the data are described below. 
 
 As with the REDCap API, the token's owner must not be suspended, their project privileges must not have expired, and they need **API Import** rights in the project (REDCap administrators, including Project Admin Group admins, are exempt). They must also have the **REDCapPRO** role of Normal User or higher. Requests are refused if REDCap's API is disabled, if **REDCapPRO** is no longer enabled in the project, or if the project has been deleted, marked as completed, or taken offline.
+
+The response is always one JSON document. A request that was carried out returns `true`, or `false` if an error stopped some of the participants from being registered or enrolled (the others may already have been registered, sent their account email, or enrolled). A refused request returns an object with an `error` message. If the participants in `data` did not pass validation, the object also has a `messages` array that lists every problem, and no participant is registered or enrolled:
+
+```json
+{
+    "error": "Invalid API payload",
+    "messages": [
+        "Invalid DAG: 999999",
+        "There were no valid users in the json payload"
+    ]
+}
+```
    
 ### Register Participants
 This method allows you to register participants with **REDCapPRO**. 
