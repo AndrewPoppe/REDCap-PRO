@@ -111,8 +111,13 @@ class UI
             $systemLogoEdoc   = $this->module->framework->getSystemSetting('system-header-logo-file');
             if ( $systemLogoEnabled && !empty($systemLogoEdoc) ) {
                 try {
-                    [$mime, , $content] = \REDCap::getFile($systemLogoEdoc);
-                    $participantLogo = 'data:' . $mime . ';base64,' . base64_encode($content);
+                    $file = \REDCap::getFile($systemLogoEdoc);
+                    // A file saved before the type and size were checked, or one that cannot be read,
+                    // falls back to the default logo
+                    if ( REDCapPRO::headerLogoFileProblem($file) !== null ) {
+                        throw new \Exception("Unsuitable header logo file");
+                    }
+                    $participantLogo = 'data:' . $file[0] . ';base64,' . base64_encode((string) $file[2]);
                 } catch ( \Throwable $e ) {
                     $participantLogo = $this->module->getUrl('images/RCPro_Logo_Alternate.svg');
                 }

@@ -70,9 +70,16 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
             $clearLogo = isset($post_settings["project-header-logo-clear"]) && $post_settings["project-header-logo-clear"] === "on";
             if ( $clearLogo ) {
                 $new_settings["project-header-logo"] = null;
+            } elseif ( isset($_FILES["project-header-logo-file"]) && in_array($_FILES["project-header-logo-file"]["error"], [ UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE ], true) ) {
+                // Over PHP's upload limit: the file never arrives, so it used to be skipped and the page said "saved"
+                $header_logo_err = $module->tt("project_settings_header_logo_size_err");
+                $any_err         = true;
+            } elseif ( isset($_FILES["project-header-logo-file"]) && !in_array($_FILES["project-header-logo-file"]["error"], [ UPLOAD_ERR_OK, UPLOAD_ERR_NO_FILE ], true) ) {
+                $header_logo_err = $module->tt("project_settings_header_logo_upload_err");
+                $any_err         = true;
             } elseif ( isset($_FILES["project-header-logo-file"]) && $_FILES["project-header-logo-file"]["error"] === UPLOAD_ERR_OK ) {
-                $allowedTypes = ["image/jpeg", "image/png", "image/gif", "image/svg+xml", "image/webp"];
-                $maxSize      = 2 * 1024 * 1024; // 2 MB
+                $allowedTypes = REDCapPRO::HEADER_LOGO_TYPES;
+                $maxSize      = REDCapPRO::HEADER_LOGO_MAX_BYTES;
                 $file         = $_FILES["project-header-logo-file"];
                 if ( !in_array($file["type"], $allowedTypes, true) ) {
                     $header_logo_err = $module->tt("project_settings_header_logo_type_err");
@@ -124,18 +131,28 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
 
         // Validate Timeout Time
         if ( $showTimeoutTimeSetting ) {
-            $new_settings["timeout-time"] = (int) $post_settings["timeout-time"];
-            if ( $new_settings["timeout-time"] === 0 ) {
-                $new_settings["timeout-time"] = $projectSettings->getSystemTimeoutMinutes();
-            }
-            if (  $new_settings["timeout-time"] < 1 ) {
+            // Blank, or the system value, follows the system default: storing the system value
+            // would keep the project at it after the system timeout changes. Any positive number
+            // is allowed, as on the system settings page ("7.5" used to be saved as 7).
+            $timeout_text    = trim((string) ($post_settings["timeout-time"] ?? ""));
+            $timeout_maximum = $projectSettings->getMaximumTimeoutMinutes();
+            // The page shows the stored value, which may be above a maximum lowered since. Sending
+            // it back unchanged is not an error, so the other settings can still be saved; the
+            // survey pages cap it at the maximum anyway.
+            $timeout_stored  = (float) $module->framework->getProjectSetting("timeout-time");
+            if ( $timeout_text === "" ) {
+                $new_settings["timeout-time"] = null;
+            } elseif ( !is_numeric($timeout_text) || (float) $timeout_text <= 0 ) {
                 $timeout_time_err = $module->tt("project_settings_time_err1");
                 $any_err          = true;
-            }
-            $timeout_maximum = $projectSettings->getMaximumTimeoutMinutes();
-            if ($new_settings["timeout-time"] > $timeout_maximum) {
-                $timeout_time_err = $module->tt("project_settings_time_err2", [$timeout_maximum]);
+            } elseif ( (float) $timeout_text === (float) $projectSettings->getSystemTimeoutMinutes() ) {
+                $new_settings["timeout-time"] = null;
+            } elseif ( (float) $timeout_text > $timeout_maximum && (float) $timeout_text !== $timeout_stored ) {
+                $timeout_time_err = $module->tt("project_settings_time_err2", [ $timeout_maximum ]);
                 $any_err          = true;
+            } else {
+                // A number: 8 stays a whole number, 7.5 a decimal one
+                $new_settings["timeout-time"] = $timeout_text + 0;
             }
         }
 
@@ -363,7 +380,11 @@ $module->tt_transferToJavascriptModuleObject();
                             <label><?= $module->tt("project_settings_timeout_time_label"); ?></label>
                             <input type="text" name="timeout-time"
                                 class="form-control <?php echo (!empty($timeout_time_err)) ? 'is-invalid' : ''; ?>"
-                                value="<?php echo \REDCap::escapeHtml($projectSettings->getProjectTimeoutMinutes($project_id)); ?>">
+                                value="<?php
+                                    // Blank when the project follows the system default
+                                    $project_timeout = $projectSettings->getProjectTimeoutMinutes($project_id);
+                                    echo (float) $project_timeout === (float) $projectSettings->getSystemTimeoutMinutes() ? "" : \REDCap::escapeHtml($project_timeout);
+                                ?>">
                             <span class="invalid-feedback">
                                 <?php echo $timeout_time_err; ?>
                             </span>

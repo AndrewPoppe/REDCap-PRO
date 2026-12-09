@@ -23,7 +23,7 @@ const TEXT = {
     loggedOutMessage: 'You have been logged out due to inactivity.',
     closeTab: 'You may now close this tab.',
     settingsSaved: 'Settings saved',
-    timeoutNotPositive: 'Timeout time must be a positive integer',
+    timeoutNotPositive: 'Timeout time must be a positive number',
     timeoutAboveMaximum: (/** @type {number} */ max) => `Timeout time must be no more than ${max} minutes`,
 };
 
