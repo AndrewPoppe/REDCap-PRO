@@ -211,16 +211,44 @@ class REDCapPRO extends AbstractExternalModule
 
     public function redcap_every_page_before_render($project_id)
     {
+        // Survey queue - the same checks as for a survey page, made before REDCap answers any
+        // request for the queue (GHSA-p2h9-f9p5-h65p)
+        if ( SurveySubmissionGuard::isSurveyQueueRequest($project_id) ) {
+            try {
+                $guard  = new SurveySubmissionGuard($this, (int) $project_id);
+                $result = $guard->checkSurveyQueue();
+                if ( $result["status"] === SurveySubmissionGuard::ALLOWED && $result["needs_enrollment"] ) {
+                    $result = $guard->enroll($result);
+                }
+                if ( $result["status"] !== SurveySubmissionGuard::ALLOWED ) {
+                    $guard->refuseSurveyQueue($result);
+                    return;
+                }
+            } catch ( \Throwable $e ) {
+                // Never show a survey queue that could not be checked
+                $this->logError("Error checking a survey queue request", $e);
+                $this->exitAfterHook();
+                return;
+            }
+        }
+
         // A participant returning to a saved response is asked for the return code before
         // redcap_survey_page_top runs. Asking for the REDCapPRO login first means the code is only
         // entered once, after the login (issue #138).
+        // The same requests may also be answered without redcap_survey_page_top, with the record's
+        // survey queue, so the enrollment and the record's DAG are checked here too (GHSA-p2h9-f9p5-h65p).
         if ( $this->mayShowReturnCodePrompt($project_id) ) {
             try {
                 $guard  = new SurveySubmissionGuard($this, (int) $project_id);
-                $auth   = new Auth($this->APPTITLE);
-                $result = $guard->checkSession($auth->get_session_values_without_starting());
-                // The login and the second login step; anything else is left to redcap_survey_page_top
-                if ( in_array($result["status"], [ SurveySubmissionGuard::NOT_LOGGED_IN, SurveySubmissionGuard::MFA_PENDING ], true) ) {
+                $result = $guard->check();
+                // Automatic enrollment is left to redcap_survey_page_top
+                $refused = [
+                    SurveySubmissionGuard::NOT_LOGGED_IN,
+                    SurveySubmissionGuard::MFA_PENDING,
+                    SurveySubmissionGuard::NOT_ENROLLED,
+                    SurveySubmissionGuard::WRONG_DAG
+                ];
+                if ( in_array($result["status"], $refused, true) ) {
                     $guard->refuse($result, false);
                     return;
                 }

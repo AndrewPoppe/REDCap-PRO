@@ -3,8 +3,8 @@
  * What REDCap-PRO does on REDCap survey pages: every survey of a REDCap-PRO project needs a
  * participant login, the participant must be enrolled (and in the record's DAG), responses
  * are attributed to the participant in REDCap's audit trail, and @RCPRO-SURVEY-USERNAME
- * fields hold the participant's username. Also multi-page surveys, Save & Return, and one
- * participant session across surveys and projects.
+ * fields hold the participant's username. Also multi-page surveys, Save & Return, one
+ * participant session across surveys and projects, and REDCap's survey queue.
  */
 const { test, expect } = require('../fixtures/test');
 const {
@@ -15,6 +15,7 @@ const {
     loginOnSurvey,
     swal,
     unique,
+    uniqueEmail,
     moduleLogRows,
 } = require('../fixtures/rcpro');
 const { moduleUrl, versionUrl, saveModuleSettings, asAdmin, login } = require('../fixtures/redcap');
@@ -691,5 +692,151 @@ test.describe('the sq parameter on REDCap pages', () => {
         } finally {
             await context.close();
         }
+    });
+});
+
+test.describe('survey queue', () => {
+    // The survey queue lists the record's surveys, so it needs the same checks as a survey page,
+    // also for requests for the queue without the page (GHSA-p2h9-f9p5-h65p)
+
+    /** @type {TestProject} a REDCap-PRO project with the survey queue on; alpha is enrolled without a DAG */
+    let queueProject;
+    /** @type {Participant} enrolled in DAG 1 of `queueProject` only */
+    let charlie;
+
+    /** Header of a request for the survey queue without the page */
+    const AJAX = { 'X-Requested-With': 'XMLHttpRequest' };
+
+    test.beforeAll(async ({ browser }) => {
+        test.setTimeout(180000);
+        await asAdmin(browser, async (adminPage) => {
+            queueProject = await createTestProject(adminPage, { title: 'Survey access, survey queue', surveyQueue: true });
+            await saveModuleSettings(adminPage, queueProject.pid, CONTACT);
+            await enrollParticipant(adminPage, queueProject.pid, alpha.email);
+            charlie = await createParticipant(adminPage, queueProject.pid, { firstName: 'Charlie', dag: 'DAG 1' });
+        });
+    });
+
+    /**
+     * Create a record of `queueProject` through the API and return its survey queue link.
+     * @param {string} [dag] unique name of the DAG the record belongs to
+     */
+    async function newQueueLink(dag) {
+        const record = unique('rec');
+        await queueProject.api.importRecords([{ record_id: record, ...(dag ? { redcap_data_access_group: dag } : {}) }]);
+        return (await queueProject.api.surveyQueueLink(record)).trim();
+    }
+
+    test('the survey queue link sends the participant to the login page and back to the queue', async ({ participantPage: page, snap }) => {
+        const link = await newQueueLink();
+        await page.goto(link);
+        await expect(page).toHaveURL(/page=src%2Flogin/);
+        await expect(page.locator('h2.title')).toHaveText('Login');
+        await expect(page.locator('#table-survey_queue')).toHaveCount(0);
+        await snap(page, 'login instead of the survey queue');
+
+        await submitLogin(page, alpha.username, /** @type {string} */ (alpha.password));
+        await expect(page).toHaveURL(link);
+        await expect(page.locator('#table-survey_queue')).toContainText('Form 1');
+        // The module's scripts are still added to the queue page
+        await expect.poll(() => page.evaluate(() => typeof /** @type {any} */ (window).rcpro?.module)).toBe('object');
+        await snap(page, 'survey queue after login');
+
+        // The queue alone, as REDCap sends it to the page's own requests
+        const response = await page.context().request.get(link, { headers: AJAX, maxRedirects: 0 });
+        expect(response.status()).toBe(200);
+        expect(await response.text()).toContain('table-survey_queue');
+    });
+
+    test('a request for the survey queue alone without a login gets nothing', async ({ browser }) => {
+        const link = await newQueueLink();
+        const context = await browser.newContext();
+        try {
+            const response = await context.request.get(link, { headers: AJAX, maxRedirects: 0 });
+            expect(response.status()).toBe(403);
+            expect(await response.text()).not.toContain('table-survey_queue');
+
+            // Nor may the queue link be emailed from there
+            const email = await context.request.post(link, { headers: AJAX, form: { to: uniqueEmail('queue-link'), lang: '' }, maxRedirects: 0 });
+            expect(email.status()).toBe(403);
+            expect(await email.text()).not.toBe('1');
+
+            // The module's own AJAX endpoint, which carries the queue hash on the queue page, is left
+            // to the External Modules framework
+            const ajax = await context.request.get(`${link}&__passthru=ExternalModules&prefix=${config.modulePrefix}&ajax=1`, { headers: AJAX, maxRedirects: 0 });
+            expect(ajax.status()).not.toBe(403);
+            expect(ajax.headers()['content-type']).toContain('application/json');
+            expect(await ajax.text()).not.toContain('table-survey_queue');
+
+            // The page itself sends to the login page
+            const pageResponse = await context.request.get(link, { maxRedirects: 0 });
+            expect(pageResponse.status()).toBe(302);
+            expect(pageResponse.headers().location).toContain('page=src%2Flogin');
+            expect(await pageResponse.text()).not.toContain('table-survey_queue');
+        } finally {
+            await context.close();
+        }
+    });
+
+    test('a participant of another project sees the Not Enrolled page instead of the survey queue', async ({ participantPage: page, adminPage, snap }) => {
+        // bravo is enrolled in `project` only
+        const link = await newQueueLink();
+        await loginOnSurvey(page, project.surveyUrl, bravo);
+        await page.goto(link);
+
+        await expect(page).toHaveURL(link);
+        await expectRefusal(page, bravo, NOT_ENROLLED);
+        await expect(page.locator('#table-survey_queue')).toHaveCount(0);
+        await snap(page, 'not enrolled instead of the survey queue');
+
+        const response = await page.context().request.get(link, { headers: AJAX, maxRedirects: 0 });
+        expect(response.status()).toBe(403);
+        expect(await response.text()).not.toContain('table-survey_queue');
+
+        const rows = await moduleLogRows(adminPage, queueProject.pid, bravo.username, 'Survey queue refused');
+        await expect(rows.first()).toBeVisible();
+        await snap(adminPage, 'module log');
+    });
+
+    // REDCap shows the queue under a completed survey too, without redcap_survey_page_top
+    test('a participant of another project does not see the survey queue under a completed survey', async ({ participantPage: page, newParticipantPage, adminPage, snap }) => {
+        const record = unique('rec');
+        await queueProject.api.importRecords([{ record_id: record }]);
+        const link = (await queueProject.api.surveyLink(record, 'form_1')).trim();
+        await loginOnSurvey(page, link, alpha);
+        await completeForm1(page, queueProject);
+        await page.goto(link);
+        await expect(page.locator('#table-survey_queue')).toContainText('Form 1');
+        await snap(page, 'completed survey with the survey queue');
+
+        // bravo is enrolled in `project` only
+        const other = await newParticipantPage();
+        await loginOnSurvey(other, link, bravo);
+        await expect(other).toHaveURL(link);
+        await expectRefusal(other, bravo, NOT_ENROLLED);
+        await expect(other.locator('#table-survey_queue')).toHaveCount(0);
+        await snap(other, 'not enrolled instead of the completed survey');
+
+        const rows = await moduleLogRows(adminPage, queueProject.pid, surveyHash(link), 'Participant not enrolled');
+        await expect(rows.first()).toBeVisible();
+    });
+
+    test('a participant in DAG 1 cannot see the survey queue of a record in DAG 2', async ({ participantPage: page, snap }) => {
+        const link = await newQueueLink('dag_2');
+        await loginOnSurvey(page, link, charlie);
+
+        await expect(page).toHaveURL(link);
+        await expectRefusal(page, charlie, WRONG_DAG);
+        await expect(page.locator('#table-survey_queue')).toHaveCount(0);
+        await snap(page, 'problem with enrollment instead of the survey queue');
+    });
+
+    test('a participant in DAG 1 sees the survey queue of a record in DAG 1', async ({ participantPage: page, snap }) => {
+        const link = await newQueueLink('dag_1');
+        await loginOnSurvey(page, link, charlie);
+
+        await expect(page).toHaveURL(link);
+        await expect(page.locator('#table-survey_queue')).toContainText('Form 1');
+        await snap(page, 'survey queue in the same DAG');
     });
 });

@@ -4,8 +4,8 @@ namespace YaleREDCap\REDCapPRO;
 require_once __DIR__ . '/RedcapProTestCase.php';
 
 /**
- * Which REDCapPRO sessions may submit a project's surveys (GHSA-p8qr-xqwp-5fjp), and which
- * requests count as survey submissions.
+ * Which REDCapPRO sessions may submit a project's surveys (GHSA-p8qr-xqwp-5fjp) or see a record's
+ * survey queue (GHSA-p2h9-f9p5-h65p), and which requests count as survey submissions.
  */
 class SurveySubmissionGuardTest extends RedcapProTestCase
 {
@@ -20,6 +20,13 @@ class SurveySubmissionGuardTest extends RedcapProTestCase
         $this->guard       = new SurveySubmissionGuard($this->module, $this->pid);
         $this->participant = $this->createParticipant();
         $this->enrollParticipant($this->participant['id'], $this->pid);
+    }
+
+    public function tearDown() : void
+    {
+        // Set by useSession()
+        unset($_COOKIE['REDCapPRO_SESSID']);
+        parent::tearDown();
     }
 
     /**
@@ -517,6 +524,171 @@ class SurveySubmissionGuardTest extends RedcapProTestCase
         $_GET['s'] = $hash;
 
         $this->assertSame([], (new SurveySubmissionGuard($this->module, $this->pid))->getSubmittedRecords());
+    }
+
+    // --- The survey queue (GHSA-p2h9-f9p5-h65p) ---
+
+    /**
+     * A record of a survey project (see createSurveyProject()), in a DAG or not, with a survey queue hash
+     *
+     * @return string The survey queue hash
+     */
+    private function recordWithSurveyQueueHash(array $survey, string $record, ?int $dag) : string
+    {
+        $dataTable = \Records::getDataTable($survey['pid']);
+        $this->module->query(
+            "INSERT INTO $dataTable (project_id, event_id, record, field_name, value) VALUES (?, ?, ?, 'record_id', ?)",
+            [ $survey['pid'], $survey['event_id'], $record, $record ]
+        );
+        if ( $dag !== null ) {
+            $this->module->query(
+                "INSERT INTO $dataTable (project_id, event_id, record, field_name, value) VALUES (?, ?, ?, '__GROUPID__', ?)",
+                [ $survey['pid'], $survey['event_id'], $record, (string) $dag ]
+            );
+        }
+        $hash = substr('q' . bin2hex(random_bytes(5)), 0, 10);
+        $this->module->query(
+            'INSERT INTO redcap_surveys_queue_hashes (project_id, record, hash) VALUES (?, ?, ?)',
+            [ $survey['pid'], $record, $hash ]
+        );
+        return $hash;
+    }
+
+    /**
+     * Give this browser a REDCapPRO session, stored in the session table, with these values
+     */
+    private function useSession(array $values) : void
+    {
+        $sessionId = bin2hex(random_bytes(16));
+        $data      = '';
+        foreach ( $values as $key => $value ) {
+            $data .= $key . '|' . serialize($value);
+        }
+        $this->module->query(
+            'INSERT INTO redcap_sessions (session_id, session_data, session_expiration) VALUES (?, ?, ?)',
+            [ $sessionId, $data, date('Y-m-d H:i:s', time() + 3600) ]
+        );
+        $_COOKIE['REDCapPRO_SESSID'] = $sessionId;
+    }
+
+    public function testSurveyQueueHashIsReadAsREDCapReadsIt()
+    {
+        $_GET['sq'] = ' abcdefghijEXTRA';
+        $this->assertSame('abcdefghij', SurveySubmissionGuard::getSurveyQueueHash());
+        $_GET['sq'] = [ 'abcdefghij' ];
+        $this->assertSame('', SurveySubmissionGuard::getSurveyQueueHash());
+        unset($_GET['sq']);
+        $this->assertSame('', SurveySubmissionGuard::getSurveyQueueHash());
+    }
+
+    public function testSurveyQueueOfARecordInADagGivesThatDag()
+    {
+        $survey = $this->createSurveyProject();
+        $hash   = $this->recordWithSurveyQueueHash($survey, 'r1', $survey['south']);
+
+        $guard = new SurveySubmissionGuard($this->module, $survey['pid']);
+        $this->assertSame([ (string) $survey['south'] ], $guard->getSurveyQueueRecordDags($hash));
+    }
+
+    public function testSurveyQueueOfARecordWithoutADagGivesNoDag()
+    {
+        $survey = $this->createSurveyProject();
+        $hash   = $this->recordWithSurveyQueueHash($survey, 'r1', null);
+
+        $this->assertSame([], (new SurveySubmissionGuard($this->module, $survey['pid']))->getSurveyQueueRecordDags($hash));
+    }
+
+    public function testSurveyQueueHashOfAnotherProjectOrNoHashGivesNoDag()
+    {
+        $survey = $this->createSurveyProject();
+        $hash   = $this->recordWithSurveyQueueHash($survey, 'r1', $survey['south']);
+
+        $this->assertSame([], $this->guard->getSurveyQueueRecordDags($hash));
+        $this->assertSame([], $this->guard->getSurveyQueueRecordDags('nosuchhash'));
+        $this->assertSame([], $this->guard->getSurveyQueueRecordDags(''));
+    }
+
+    /**
+     * A survey project in which the participant is enrolled in DAG North, and the survey queue
+     * hash of a record in $recordDag ('north', 'south' or null), set as this request's ?sq=
+     */
+    private function surveyQueueGuard(?string $recordDag) : SurveySubmissionGuard
+    {
+        $survey = $this->createSurveyProject();
+        $this->enrollParticipant($this->participant['id'], $survey['pid'], $survey['north']);
+        $_GET['sq'] = $this->recordWithSurveyQueueHash($survey, 'r1', $recordDag === null ? null : $survey[$recordDag]);
+        return new SurveySubmissionGuard($this->module, $survey['pid']);
+    }
+
+    public function testSurveyQueueIsAllowedForALoggedInEnrolledParticipant()
+    {
+        $guard = $this->surveyQueueGuard('north');
+        $this->useSession($this->session());
+        $this->assertSame(SurveySubmissionGuard::ALLOWED, $guard->checkSurveyQueue()['status']);
+    }
+
+    public function testSurveyQueueIsRefusedWithoutALogin()
+    {
+        $guard = $this->surveyQueueGuard(null);
+        $this->assertSame(SurveySubmissionGuard::NOT_LOGGED_IN, $guard->checkSurveyQueue()['status'], 'no session');
+        $this->useSession($this->session([ 'REDCapPRO_loggedin' => false ]));
+        $this->assertSame(SurveySubmissionGuard::NOT_LOGGED_IN, $guard->checkSurveyQueue()['status'], 'not logged in');
+    }
+
+    public function testSurveyQueueOfAnMfaProjectNeedsTheSecondLoginStep()
+    {
+        $guard = $this->surveyQueueGuard(null);
+        $this->module->setSystemSetting('mfa-system', true);
+        $this->module->setProjectSetting('mfa', true, $guard->project_id);
+
+        $this->useSession($this->session());
+        $this->assertSame(SurveySubmissionGuard::MFA_PENDING, $guard->checkSurveyQueue()['status'], 'password only');
+        $this->useSession($this->session([ 'REDCapPRO_mfa_code_verified' => true ]));
+        $this->assertSame(SurveySubmissionGuard::ALLOWED, $guard->checkSurveyQueue()['status'], 'after the second step');
+    }
+
+    public function testSurveyQueueIsRefusedToAParticipantOfAnotherProject()
+    {
+        $survey = $this->createSurveyProject();
+        $_GET['sq'] = $this->recordWithSurveyQueueHash($survey, 'r1', null);
+        $this->useSession($this->session());
+        $guard = new SurveySubmissionGuard($this->module, $survey['pid']);
+        $this->assertSame(SurveySubmissionGuard::NOT_ENROLLED, $guard->checkSurveyQueue()['status']);
+    }
+
+    public function testSurveyQueueOfARecordInAnotherDagIsRefused()
+    {
+        $guard = $this->surveyQueueGuard('south');
+        $this->useSession($this->session());
+        $this->assertSame(SurveySubmissionGuard::WRONG_DAG, $guard->checkSurveyQueue()['status']);
+    }
+
+    public function testParticipantEnrolledAutomaticallyFromTheSurveyQueueGetsTheRecordsDag()
+    {
+        $survey = $this->createSurveyProject();
+        $this->allowAutoEnrollment($survey['pid']);
+        $_GET['sq'] = $this->recordWithSurveyQueueHash($survey, 'r1', $survey['south']);
+        $this->useSession($this->session());
+        $guard  = new SurveySubmissionGuard($this->module, $survey['pid']);
+        $result = $guard->checkSurveyQueue();
+        $this->assertSame(SurveySubmissionGuard::ALLOWED, $result['status']);
+        $this->assertTrue($result['needs_enrollment']);
+
+        $result = $guard->enroll($result);
+
+        $this->assertSame(SurveySubmissionGuard::ALLOWED, $result['status']);
+        $projectHelper = new ProjectHelper($this->module);
+        $linkId        = $projectHelper->getLinkId($this->participant['id'], (int) $projectHelper->getProjectIdFromPID($survey['pid']));
+        $this->assertSame((string) $survey['south'], (string) (new DAG($this->module))->getParticipantDag((int) $linkId));
+    }
+
+    public function testRequestsOutsideTheSurveyPageAreNotSurveyQueueRequests()
+    {
+        if ( defined('PAGE') && strtolower(PAGE) === 'surveys/index.php' ) {
+            $this->markTestSkipped('PAGE is the survey page in this test run.');
+        }
+        $_GET['sq'] = 'abcdefghij';
+        $this->assertFalse(SurveySubmissionGuard::isSurveyQueueRequest($this->pid));
     }
 
     // --- isSurveySubmission() ---
