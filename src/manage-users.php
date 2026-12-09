@@ -25,8 +25,8 @@ if ( isset($_GET["error"]) ) {
     <script>
         Swal.fire({
             icon: "error",
-            title: "<?= $module->tt('project_error') ?>",
-            text: "<?= $module->tt('project_error_general') ?>",
+            title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
+            text: <?= $module->toJavascriptString($module->tt("project_error_general")) ?>,
             showConfirmButton: false
         });
     </script>
@@ -57,7 +57,7 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
         <script>
             Swal.fire({
                 icon: "success",
-                title: "<?= $module->tt('project_staff_success_title') ?>",
+                title: <?= $module->toJavascriptString($module->tt("project_staff_success_title")) ?>,
                 showConfirmButton: false
             });
         </script>
@@ -67,7 +67,7 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
         <script>
             Swal.fire({
                 icon: "error",
-                title: "<?= $module->tt('project_error') ?>",
+                title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
                 text: "<?php echo $e->getMessage(); ?>",
                 showConfirmButton: false
             });

@@ -26,8 +26,8 @@ if ( isset($_GET["error"]) ) {
     <script>
         Swal.fire({
             icon: "error",
-            title: "<?= $module->tt("project_error") ?>",
-            text: "<?= $module->tt("project_error_general") ?>",
+            title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
+            text: <?= $module->toJavascriptString($module->tt("project_error_general")) ?>,
             showConfirmButton: false
         });
     </script>
@@ -348,7 +348,7 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
             if (!window.csv_file_contents || window.csv_file_contents === "") {
                 return;
             }
-            Swal.fire({ title: "<?= $module->tt('project_please_wait') ?>", allowOutsideClick: false, didOpen: () => { Swal.showLoading() }, onOpen: () => { Swal.showLoading() } });
+            Swal.fire({ title: <?= $module->toJavascriptString($module->tt("project_please_wait")) ?>, allowOutsideClick: false, didOpen: () => { Swal.showLoading() }, onOpen: () => { Swal.showLoading() } });
             RCPRO.ajax('importCsvRegister', { data: window.csv_file_contents, confirm: true })
                 .then((response) => {
                     Swal.close();
@@ -356,8 +356,8 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
                     if (result.status != 'error') {
                         Swal.fire({
                             icon: 'success',
-                            html: "<?= $module->tt('project_register_success') ?>",
-                            confirmButtonText: "<?= $module->tt('project_ok') ?>",
+                            html: <?= $module->toJavascriptString($module->tt("project_register_success")) ?>,
+                            confirmButtonText: <?= $module->toJavascriptString($module->tt("project_ok")) ?>,
                             customClass: {
                                 confirmButton: 'btn btn-primary',
                             },
@@ -366,7 +366,7 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
                     } else {
                         Swal.fire({
                             icon: 'error',
-                            title: "<?= $module->tt("project_error") ?>",
+                            title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
                             html: result.message,
                             showConfirmButton: false
                         });
@@ -378,7 +378,7 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
         }
 
         RCPRO.handleFiles = function () {
-            Swal.fire({ title: "<?= $module->tt('project_please_wait') ?>", allowOutsideClick: false, didOpen: () => { Swal.showLoading() }, onOpen: () => { Swal.showLoading() } });
+            Swal.fire({ title: <?= $module->toJavascriptString($module->tt("project_please_wait")) ?>, allowOutsideClick: false, didOpen: () => { Swal.showLoading() }, onOpen: () => { Swal.showLoading() } });
             if (this.files.length !== 1) {
                 return;
             }
@@ -401,7 +401,7 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
                         } else {
                             Swal.fire({
                                 icon: 'error',
-                                title: "<?= $module->tt("project_error") ?>",
+                                title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
                                 html: result.message,
                                 showConfirmButton: false
                             });
@@ -419,7 +419,7 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
     <?php if ( $dag_err ) { ?>
         Swal.fire({
             icon: "error",
-            title: "<?= $module->tt("project_error") ?>",
+            title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
             text: "<?= $dag_err ?>",
             showConfirmButton: false
         });
@@ -435,7 +435,7 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
                 ...Object.entries(projectDags).filter(([id]) => id !== '')
             ]);
             const result = await Swal.fire({
-                title: "<?= $module->tt("project_register_select_dag") ?>",
+                title: <?= $module->toJavascriptString($module->tt("project_register_select_dag")) ?>,
                 input: 'select',
                 inputOptions: dagOptions,
                 didOpen: () => {

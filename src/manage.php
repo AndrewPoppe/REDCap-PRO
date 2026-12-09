@@ -26,8 +26,8 @@ if ( isset($_GET["error"]) ) {
     <script>
         Swal.fire({
             icon: "error",
-            title: "<?= $module->tt("project_error") ?>",
-            text: "<?= $module->tt("project_error_general") ?>",
+            title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
+            text: <?= $module->toJavascriptString($module->tt("project_error_general")) ?>,
             showConfirmButton: false
         });
     </script>
@@ -378,11 +378,11 @@ $module->tt_transferToJavascriptModuleObject();
                             if (row[0].length) {
                                 let dataset = $(row.nodes()[0]).data();
                                 Swal.fire({
-                                    title: "<?= $module->tt("project_manage_participants_enter_new_name") ?>", 
+                                    title: <?= $module->toJavascriptString($module->tt("project_manage_participants_enter_new_name")) ?>, 
                                     html: `<input id="swal-fname" class="swal2-input" value="${dataset.fname}"><input id="swal-lname" class="swal2-input" value="${dataset.lname}">`,
-                                    confirmButtonText: "<?= $module->tt("project_change_name") ?>",
+                                    confirmButtonText: <?= $module->toJavascriptString($module->tt("project_change_name")) ?>,
                                     showCancelButton: true,
-                                    cancelButtonText: "<?= $module->tt("project_cancel") ?>",
+                                    cancelButtonText: <?= $module->toJavascriptString($module->tt("project_cancel")) ?>,
                                     allowEnterKey: false,
                                     confirmButtonColor: "<?= $module::$COLORS["primary"] ?>",
                                     preConfirm: () => {
@@ -397,7 +397,7 @@ $module->tt_transferToJavascriptModuleObject();
                                         lname = trim(result.value.lname);
                                         if (!fname || !lname) {
                                             Swal.fire({
-                                                title: "<?= $module->tt("project_manage_participants_must_enter_name") ?>",
+                                                title: <?= $module->toJavascriptString($module->tt("project_manage_participants_must_enter_name")) ?>,
                                                 icon: "error",
                                                 showConfirmButton: false,
                                                 showCancelButton: false
@@ -422,9 +422,9 @@ $module->tt_transferToJavascriptModuleObject();
                                     title: window.RCPRO_module.tt("project_manage_participants_enter_new_email", [dataset.fname, dataset.lname]),
                                     input: "email",
                                     inputPlaceholder: $("<textarea>").html(dataset.email).val(),
-                                    confirmButtonText: "<?= $module->tt("project_change_email") ?>",
+                                    confirmButtonText: <?= $module->toJavascriptString($module->tt("project_change_email")) ?>,
                                     showCancelButton: true,
-                                    cancelButtonText: "<?= $module->tt("project_cancel") ?>",
+                                    cancelButtonText: <?= $module->toJavascriptString($module->tt("project_cancel")) ?>,
                                     confirmButtonColor: "<?= $module::$COLORS["primary"] ?>"
                                 }).then(function(result) {
                                     if (result.isConfirmed) {
@@ -448,10 +448,10 @@ $module->tt_transferToJavascriptModuleObject();
                                     icon: "warning",
                                     iconColor: "<?= $module::$COLORS["primary"] ?>",
                                     title: title,
-                                    confirmButtonText: "<?= $module->tt("project_disenroll") ?>",
+                                    confirmButtonText: <?= $module->toJavascriptString($module->tt("project_disenroll")) ?>,
                                     allowEnterKey: false,
                                     showCancelButton: true,
-                                    cancelButtonText: "<?= $module->tt("project_cancel") ?>",
+                                    cancelButtonText: <?= $module->toJavascriptString($module->tt("project_cancel")) ?>,
                                     confirmButtonColor: "<?= $module::$COLORS["primary"] ?>"
                                 }).then(function(result) {
                                     if (result.isConfirmed) {
@@ -501,7 +501,7 @@ $module->tt_transferToJavascriptModuleObject();
 
             // Initialize DataTable
             const columnDef = [{
-                title: "<?= $module->tt("project_username") ?>",
+                title: <?= $module->toJavascriptString($module->tt("project_username")) ?>,
                 data: function (row, type, val, meta) {
                     if (row.password_set) {
                         return `<span style='white-space:nowrap;'><i title='<?= htmlspecialchars($module->tt("project_manage_participants_password_set"), ENT_QUOTES) ?>' class='fas fa-solid fa-check-circle' style='margin-left:2px;margin-right:2px;color:<?= $module::$COLORS["green"] ?>;'></i>&nbsp;${row.username}</span>`;
@@ -553,10 +553,10 @@ $module->tt_transferToJavascriptModuleObject();
                                         html:  RCPRO_module.tt("project_manage_participants_dag_from_to", [oldDAGName, newDAGName]),
                                         icon: "warning",
                                         iconColor: "<?= $module::$COLORS["primary"] ?>",
-                                        confirmButtonText: "<?= $module->tt("project_manage_participants_switch_dag") ?>",
+                                        confirmButtonText: <?= $module->toJavascriptString($module->tt("project_manage_participants_switch_dag")) ?>,
                                         allowEnterKey: false,
                                         showCancelButton: true,
-                                        cancelButtonText: "<?= $module->tt("project_cancel") ?>",
+                                        cancelButtonText: <?= $module->toJavascriptString($module->tt("project_cancel")) ?>,
                                         confirmButtonColor: "<?= $module::$COLORS["primary"] ?>"
                                     }).then(function (resp) {
                                         if (resp.isConfirmed) {

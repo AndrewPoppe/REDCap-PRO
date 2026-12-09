@@ -585,6 +585,32 @@ test.describe('staff pages in a language with apostrophes', () => {
             expect(errors).toEqual([]);
         });
     }
+
+    test('the inline handlers of the participant buttons compile in French', async ({ adminPage }) => {
+        // "Changer d'adresse e-mail" used to end the Change Email button's single-quoted onclick attribute
+        await adminPage.goto(moduleUrl('src/manage', { pid: project.pid }));
+        await expect(adminPage.locator('#RCPRO_TABLE thead')).toContainText(FR.project_dag);
+        const handlers = await adminPage.locator('button[onclick]').evaluateAll((buttons) => buttons.map((button) => {
+            try {
+                new Function(button.getAttribute('onclick') ?? '');
+                return 'ok';
+            } catch (error) {
+                return `${button.textContent?.trim()}: ${/** @type {Error} */ (error).message}`;
+            }
+        }));
+        expect(handlers.length).toBeGreaterThan(3);
+        expect(handlers.filter((result) => result !== 'ok')).toEqual([]);
+    });
+
+    test('the inactivity logout message shows in French', async ({ participantPage: page }) => {
+        // logout.php wrote "Vous avez été déconnecté pour cause d'inactivité." into a single-quoted string
+        /** @type {string[]} */
+        const errors = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        await page.goto(moduleUrl('src/logout', { pid: project.pid, noAuth: true }));
+        await expect(swal(page).locator('.swal2-html-container')).toHaveText(FR.logout_message1);
+        expect(errors).toEqual([]);
+    });
 });
 
 test.describe('project default language', () => {

@@ -29,8 +29,8 @@ if ( isset($_GET["error"]) ) {
     <script>
         Swal.fire({
             icon: "error",
-            title: "<?= $module->tt("project_error") ?>",
-            text: "<?= $module->tt("project_error_general") ?>",
+            title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
+            text: <?= $module->toJavascriptString($module->tt("project_error_general")) ?>,
             showConfirmButton: false
         });
     </script>
