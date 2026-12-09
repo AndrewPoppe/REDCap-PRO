@@ -463,7 +463,7 @@ class REDCapPRO extends AbstractExternalModule
 
             // Get RCPRO project ID
             $projectHelper    = new ProjectHelper($this);
-            $rcpro_project_id = $projectHelper->getProjectIdFromPID($project_id);
+            $rcpro_project_id = $projectHelper->ensureProject((int) $project_id);
 
             // Is auto-register and auto-enroll set?
             $autoEnrollAllowed = $settings->shouldAllowSelfRegistration($project_id) && $settings->shouldEnrollUponRegistration($project_id);

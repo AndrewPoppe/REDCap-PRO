@@ -483,6 +483,14 @@ test.describe('register', () => {
         expectRefusedPayload(result, ['Invalid DAG: 999999', TEXT.noValidUsers]);
     });
 
+    test('a DAG given by name or as a non-integer is refused, not enrolled unassigned', async ({ mail }) => {
+        const result = await api(project.token, 'register', [newParticipant('namedag', { enroll: 'Y', dag: 'DAG 1' })]);
+        expectRefusedPayload(result, ['Invalid DAG: DAG 1', TEXT.noValidUsers]);
+        const [username] = await registerViaApi(mail, [newParticipant('namedagenroll')]);
+        const enroll = await api(project.token, 'enroll', [{ username, dag: '1.5' }]);
+        expectRefusedPayload(enroll, ['Invalid DAG: 1.5', TEXT.noValidUsers]);
+    });
+
     test('a Normal User in a DAG may register and enroll only into their own DAG', async ({ userPage, mail, snap }) => {
         const dag2 = project.dags.dag_2;
         let result = await api(tokens[STAFF.dagUser], 'register', [newParticipant('otherdag', { enroll: 'Y', dag: dag2 })]);

@@ -113,6 +113,28 @@ class DAG
      * array keys. Returns empty array if no data access groups exist for the current 
      * project.
      */
+    /**
+     * Reads a DAG ID given to the module API
+     *
+     * The ID must be a whole number. A name such as "Site A" used to become 0 and the participant
+     * was enrolled with no DAG, without an error.
+     *
+     * @param mixed $value
+     * @return int|null the ID, 0 for no DAG (empty), or null if the value is not a DAG ID
+     */
+    public static function parseDagId($value) : ?int
+    {
+        if ( !is_scalar($value) && $value !== null ) {
+            return null;
+        }
+        $text = trim((string) $value);
+        if ( $text === '' ) {
+            return 0;
+        }
+        $dag = filter_var($text, FILTER_VALIDATE_INT, [ 'options' => [ 'min_range' => 1 ] ]);
+        return $dag === false ? null : $dag;
+    }
+
     public function getProjectDags()
     {
         $dags = \REDCap::getGroupNames();

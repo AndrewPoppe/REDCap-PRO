@@ -387,7 +387,7 @@ class AjaxHandler
 
         $participants     = [];
         $projectHelper    = new ProjectHelper($this->module);
-        $rcpro_project_id = $projectHelper->getProjectIdFromPID($this->project_id);
+        $rcpro_project_id = $projectHelper->ensureProject((int) $this->project_id);
         $dagHelper        = new DAG($this->module);
         $rcpro_user_dag   = $dagHelper->getCurrentDag($this->module->safeGetUsername(), $this->project_id);
         try {
