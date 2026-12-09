@@ -854,6 +854,22 @@ class AjaxHandlerTest extends RedcapProTestCase
         $this->assertSame('Language not found', $this->ajax('getLanguage', [ 'languageCode' => 'Unitish' ]));
     }
 
+    // GHSA-qj7g-f94m-53hx: the direction is printed into every REDCapPRO page of the project
+    public function testLanguageDirectionOtherThanLtrOrRtlIsRefused()
+    {
+        $this->module->setSystemSetting('allow-project-language-manager', true);
+        $this->actAsStaffWithRole(3);
+        $refused = [ 'error' => 'Invalid language direction' ];
+
+        $this->assertSame($refused, $this->ajax('setLanguage', [ 'code' => 'Unitish', 'strings' => [ 'a' => 'b' ], 'direction' => "ltr';alert(1);'" ]));
+        $this->assertSame($refused, $this->ajax('setLanguage', [ 'code' => 'Unitish', 'strings' => [ 'a' => 'b' ], 'direction' => 'ltr"><script>alert(1)</script>' ]));
+        $this->assertSame($refused, $this->ajax('setLanguage', [ 'code' => 'Unitish', 'strings' => [ 'a' => 'b' ], 'direction' => [ 'rtl' ] ]));
+        $this->assertArrayNotHasKey('Unitish', (new Language($this->module))->getLanguages(false));
+
+        $this->assertSame([ 'status' => 'ok' ], $this->ajax('setLanguage', [ 'code' => 'Unitish', 'strings' => [ 'a' => 'b' ] ]));
+        $this->assertSame('ltr', $this->ajax('getLanguage', [ 'languageCode' => 'Unitish' ])['direction']);
+    }
+
     public function testNewLanguageCodeWithMarkupIsRefused()
     {
         $this->module->setSystemSetting('allow-project-language-manager', true);
@@ -872,6 +888,59 @@ class AjaxHandlerTest extends RedcapProTestCase
 
         $this->assertSame([ 'error' => 'Cannot overwrite built-in language: English' ], $this->ajax('setLanguage', [ 'code' => 'English', 'strings' => [ 'a' => 'b' ] ]));
         $this->assertSame('Cannot delete built-in language: English', $this->ajax('deleteLanguage', [ 'languageCode' => 'English' ]));
+    }
+
+    /**
+     * Configure custom system languages the way the system settings page stores them
+     *
+     * @param array<int, array{0: string, 1: ?string, 2: bool}> $languages code, INI strings (no file if null), active
+     */
+    private function addCustomSystemLanguages(array $languages) : void
+    {
+        $files = array_map(fn ($l) => $l[1] === null ? null : (string) $this->createEdoc($l[1]), $languages);
+        $this->storeSettingInDatabase('add-language', array_fill(0, count($languages), true));
+        $this->storeSettingInDatabase('language-code', array_column($languages, 0));
+        $this->storeSettingInDatabase('language-file', $files);
+        $this->storeSettingInDatabase('language-direction', array_fill(0, count($languages), 'ltr'));
+        $this->storeSettingInDatabase('language-active', array_column($languages, 2));
+    }
+
+    public function testProjectLanguageWithTheCodeOfALaterSystemLanguageCanBeEditedAndDeleted()
+    {
+        // Issue #189: the project's own language was hidden by the system language and could not be changed
+        $this->module->setSystemSetting('allow-project-language-manager', true);
+        $this->actAsStaffWithRole(3);
+        $this->assertSame([ 'status' => 'ok' ], $this->ajax('setLanguage', [ 'code' => 'Klingon', 'strings' => [ 'login_button' => 'Go' ] ]));
+        $this->addCustomSystemLanguages([ [ 'Klingon', "login_button = \"System go\"\n", true ] ]);
+
+        $this->assertSame([ 'login_button' => 'Go' ], $this->ajax('getLanguage', [ 'languageCode' => 'Klingon' ])['strings']);
+        $this->assertSame([ 'status' => 'ok' ], $this->ajax('setLanguage', [ 'code' => 'Klingon', 'strings' => [ 'login_button' => 'Go now' ] ]));
+        $this->assertSame([ 'login_button' => 'Go now' ], $this->ajax('getLanguage', [ 'languageCode' => 'Klingon' ])['strings']);
+        $download = $this->ajax('downloadLanguageFile', [ 'languageCode' => 'Klingon' ]);
+        $this->assertSame([ 'login_button' => 'Go now' ], json_decode($download['fileContents'], true));
+
+        $this->assertSame([ 'status' => 'ok' ], $this->ajax('deleteLanguage', [ 'languageCode' => 'Klingon' ]));
+        // What is left is the system language, which the project cannot change
+        $language = $this->ajax('getLanguage', [ 'languageCode' => 'Klingon' ]);
+        $this->assertTrue($language['built_in']);
+        $this->assertSame([ 'login_button' => 'System go' ], $language['strings']);
+        $this->assertSame([ 'error' => 'Cannot overwrite built-in language: Klingon' ], $this->ajax('setLanguage', [ 'code' => 'Klingon', 'strings' => [ 'a' => 'b' ] ]));
+        $this->assertSame('Cannot delete built-in language: Klingon', $this->ajax('deleteLanguage', [ 'languageCode' => 'Klingon' ]));
+    }
+
+    public function testNewLanguageCannotTakeTheCodeOfASystemLanguageThatIsSwitchedOff()
+    {
+        $this->module->setSystemSetting('allow-project-language-manager', true);
+        $this->actAsStaffWithRole(3);
+        $this->addCustomSystemLanguages([ [ 'Klingon', "login_button = \"System go\"\n", true ], [ 'Vulcan', null, false ] ]);
+
+        $this->assertSame([ 'error' => 'This code is reserved for a system language: Vulcan' ], $this->ajax('setLanguage', [ 'code' => 'Vulcan', 'strings' => [ 'a' => 'b' ] ]));
+        // Nor can the code be added by switching it on
+        $this->assertSame('Language code not found: Vulcan', $this->ajax('setLanguageActiveStatus', [ 'languageCode' => 'Vulcan', 'active' => true ]));
+        $this->assertSame([ 'error' => 'Cannot overwrite built-in language: Klingon' ], $this->ajax('setLanguage', [ 'code' => 'Klingon', 'strings' => [ 'a' => 'b' ] ]));
+        $this->assertArrayNotHasKey('Vulcan', (new Language($this->module))->getLanguages(false));
+        // Codes are case-sensitive, as everywhere else
+        $this->assertSame([ 'status' => 'ok' ], $this->ajax('setLanguage', [ 'code' => 'vulcan', 'strings' => [ 'a' => 'b' ] ]));
     }
 
     public function invalidLanguagePayloadProvider() : array

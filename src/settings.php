@@ -48,9 +48,10 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
     $post_settings = $_POST;
     $new_settings  = array();
     try {
-        // Validate Language
-        $new_settings["reserved-language-project"] = \REDCap::escapeHtml($post_settings["reserved-language-project"]);
-        if ( !in_array($new_settings["reserved-language-project"], array_keys($languageList), true) ) {
+        // Validate Language. The code must be one of the known codes and is stored as posted:
+        // escaped, a code such as Hawai'i would match none of them (issue #190)
+        $new_settings["reserved-language-project"] = $post_settings["reserved-language-project"] ?? null;
+        if ( !is_string($new_settings["reserved-language-project"]) || !array_key_exists($new_settings["reserved-language-project"], $languageList) ) {
             $lang_err = $module->tt("project_settings_lang_err");
             $any_err  = true;
         }

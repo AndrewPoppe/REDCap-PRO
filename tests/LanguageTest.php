@@ -64,6 +64,21 @@ class LanguageTest extends RedcapProTestCase
         return json_decode($this->module->getProjectSetting('languages', $language->project_id) ?? '[]', true);
     }
 
+    /**
+     * The number of log rows of this module with one of these messages, written in this test or
+     * before it (rows logged without REDCap-PRO's module token, so findLogs() cannot see them)
+     */
+    private function countLogRows(array $messages) : int
+    {
+        $moduleId     = \ExternalModules\ExternalModules::getIdForPrefix($this->module->PREFIX);
+        $placeholders = implode(', ', array_fill(0, count($messages), '?'));
+        $result       = $this->module->query(
+            "SELECT COUNT(*) AS n FROM redcap_external_modules_log WHERE external_module_id = ? AND message IN ({$placeholders})",
+            array_merge([ $moduleId ], $messages)
+        );
+        return (int) $result->fetch_assoc()['n'];
+    }
+
     // --- Built-in languages ---
 
     public function testBuiltInLanguagesAreTheIniFilesOfTheModule()
@@ -164,6 +179,27 @@ class LanguageTest extends RedcapProTestCase
         $this->assertSame('English', (new Language($this->module))->getCurrentLanguage());
     }
 
+    public function testWorkingOutTheSystemLanguageWritesNoLogRows()
+    {
+        // Issue #191: each lookup on a page without a project used to add a log row
+        $messages = [
+            'Using default system language: Deutsch',
+            'Using saved system language: Chinese',
+            'Using requested system language: Español',
+        ];
+        $before = $this->countLogRows($messages);
+        $this->module->setSystemSetting('reserved-language-system', 'Deutsch');
+        $language = new Language($this->module);
+
+        $this->assertSame('Deutsch', $language->getCurrentLanguageSystem());
+        $_COOKIE['REDCapPRO_language'] = 'Chinese';
+        $this->assertSame('Chinese', $language->getCurrentLanguage());
+        $_GET['language'] = 'Español';
+        $this->assertSame('ltr', $language->getCurrentLanguageDirection());
+
+        $this->assertSame($before, $this->countLogRows($messages));
+    }
+
     // --- Loading strings ---
 
     public function testSelectingALanguageReplacesTheModulesStrings()
@@ -219,6 +255,17 @@ class LanguageTest extends RedcapProTestCase
         $this->assertArrayNotHasKey('Klingon', $language->getBuiltInLanguages(false));
         $this->assertSame([ 'login_title' => 'tlhIngan login' ], $language->getLanguageStrings('Klingon'));
         $this->assertSame([], $language->getLanguageStrings('Vulcan'));
+    }
+
+    public function testCodesOfAllCustomSystemLanguagesWhetherSwitchedOnOrNot()
+    {
+        $this->addCustomSystemLanguages([
+            [ 'code' => 'Klingon', 'strings' => "login_title = \"x\"\n" ],
+            [ 'code' => 'Vulcan', 'active' => false ],
+            [ 'code' => '' ],
+        ]);
+
+        $this->assertSame([ 'Klingon', 'Vulcan' ], (new Language($this->module))->getCustomSystemLanguageCodes());
     }
 
     public function testCustomSystemLanguageWithoutAFileIsNotOffered()
@@ -469,6 +516,29 @@ class LanguageTest extends RedcapProTestCase
         $this->assertSame('rtl', $language->getCurrentLanguageDirection());
     }
 
+    // GHSA-qj7g-f94m-53hx: older versions stored any direction they were sent
+    public function testStoredDirectionOtherThanLtrOrRtlIsLeftToRight()
+    {
+        $language = $this->projectLanguage();
+        $language->setLanguageStrings('Pirate', [ 'login_title' => 'Ahoy, log in' ], 'rtl');
+        $language->setLanguageActiveStatus('Pirate', true);
+        $stored = json_decode($this->module->getProjectSetting('languages'), true);
+        $stored['Pirate']['direction'] = "ltr';alert(1);'";
+        $this->module->setProjectSetting('languages', json_encode($stored));
+        $_GET['language'] = 'Pirate';
+
+        $this->assertSame('Pirate', $language->getCurrentLanguage());
+        $this->assertSame('ltr', $language->getCurrentLanguageDirection());
+    }
+
+    public function testDirectionIsStoredAsLtrOrRtlOnly()
+    {
+        $language = $this->projectLanguage();
+        $language->setLanguageStrings('Pirate', [ 'login_title' => 'Ahoy' ], '"><b>x</b>');
+
+        $this->assertSame('ltr', $language->getLanguages(false)['Pirate']['direction']);
+    }
+
     public function testCustomLanguageWithoutADirectionIsLeftToRight()
     {
         $language = $this->projectLanguage();
@@ -547,6 +617,73 @@ class LanguageTest extends RedcapProTestCase
 
         $this->expectExceptionMessage('Language code not found: Pirate');
         $language->deleteLanguage('Pirate');
+    }
+
+    // --- Project and system languages with the same code (issue #189) ---
+
+    public function testProjectLanguageWinsOverACustomSystemLanguageAddedLater()
+    {
+        $language = $this->projectLanguage();
+        $language->setLanguageStrings('Klingon', [ 'login_title' => 'Project Klingon login' ], 'rtl');
+        $language->setLanguageActiveStatus('Klingon', true);
+        $this->addCustomSystemLanguages([ [ 'code' => 'Klingon', 'strings' => "login_title = \"System Klingon login\"\n", 'direction' => 'ltr' ] ]);
+        $_GET['language'] = 'Klingon';
+
+        $this->assertTrue($language->isProjectCustomLanguage('Klingon'));
+        // The Settings page offers Edit and Delete for entries that are not built in
+        $this->assertArrayNotHasKey('built_in', $language->getLanguages(false)['Klingon']);
+        $this->assertSame([ 'login_title' => 'Project Klingon login' ], $language->getLanguageStrings('Klingon'));
+        $this->assertSame('Klingon', $language->getCurrentLanguage());
+        $this->assertSame('rtl', $language->getCurrentLanguageDirection());
+
+        $language->selectProjectLanguage('Klingon', $language->project_id);
+        $this->assertSame('Project Klingon login', $this->module->tt('login_title'));
+    }
+
+    public function testDeletingAProjectLanguageBringsBackTheSystemLanguageWithItsCode()
+    {
+        $language = $this->projectLanguage();
+        $language->setLanguageStrings('Klingon', [ 'login_title' => 'Project Klingon login' ], 'rtl');
+        $this->addCustomSystemLanguages([ [ 'code' => 'Klingon', 'strings' => "login_title = \"System Klingon login\"\n" ] ]);
+
+        $language->deleteLanguage('Klingon');
+
+        $this->assertFalse($language->isProjectCustomLanguage('Klingon'));
+        $this->assertTrue($language->getLanguages(false)['Klingon']['built_in']);
+        $this->assertSame([ 'login_title' => 'System Klingon login' ], $language->getLanguageStrings('Klingon'));
+    }
+
+    public function testSystemLanguageSwitchedOnInAProjectIsNotAProjectLanguage()
+    {
+        $this->addCustomSystemLanguages([ [ 'code' => 'Klingon', 'strings' => "login_title = \"System Klingon login\"\n" ] ]);
+        $language = $this->projectLanguage();
+
+        $language->setLanguageActiveStatus('Klingon', true);
+
+        $this->assertTrue($this->storedProjectLanguages($language)['Klingon']['built_in']);
+        $this->assertFalse($language->isProjectCustomLanguage('Klingon'));
+        $this->assertSame([ 'login_title' => 'System Klingon login' ], $language->getLanguageStrings('Klingon'));
+    }
+
+    public function testLanguageFilesOfTheModuleWinOverAProjectEntryWithTheSameCode()
+    {
+        $language = $this->projectLanguage();
+        $this->module->setProjectSetting('languages', json_encode([
+            'Deutsch' => [ 'code' => 'Deutsch', 'active' => true ],
+        ]), $language->project_id);
+        $this->module->setProjectSetting(Language::LANGUAGE_PREFIX . 'Deutsch', json_encode([ 'login_title' => 'Not German' ]), $language->project_id);
+
+        $this->assertFalse($language->isProjectCustomLanguage('Deutsch'));
+        // The Settings page then offers neither Edit nor Delete for it
+        $this->assertTrue($language->getLanguages(false)['Deutsch']['built_in']);
+        $this->assertSame('Anmeldung', $language->getLanguageStrings('Deutsch')['login_title']);
+    }
+
+    public function testNoProjectLanguagesOutsideAProject()
+    {
+        $this->addCustomSystemLanguages([ [ 'code' => 'Klingon', 'strings' => "login_title = \"System Klingon login\"\n" ] ]);
+
+        $this->assertFalse((new Language($this->module))->isProjectCustomLanguage('Klingon'));
     }
 
     public function testProjectLanguagesCannotBeChangedOutsideAProject()

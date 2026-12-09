@@ -274,6 +274,14 @@ class ValidateSettingsTest extends RedcapProTestCase
         );
     }
 
+    public function testCustomLanguageCodeMayContainQuotesAndAmpersands()
+    {
+        // Issue #190: such codes work on the project Settings page and are escaped wherever they are shown
+        $settings = $this->customLanguages([ [ "Hawai'i", null, 'ltr', false ], [ 'Tom & "Jerry"', null, 'ltr', false ] ]);
+
+        $this->assertNull($this->module->validateSettings($this->systemSettings($settings)));
+    }
+
     public function testActiveCustomLanguageNeedsAFile()
     {
         $settings = $this->customLanguages([ [ 'Klingon', null, 'ltr', true ] ]);

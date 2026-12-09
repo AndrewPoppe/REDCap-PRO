@@ -23,7 +23,13 @@ class Language {
         $languages = array_filter($languages, function ($lang) use ($builtInLanguageCodes) {
             return $lang['built_in'] !== true || in_array($lang['code'], $builtInLanguageCodes, true);
         });
+        $languageFileCodes = array_keys($this->getBuiltInLanguages(false));
         foreach ($builtInLanguages as $lang_code => $file_path) {
+            // The language files of the module always win over a project entry with the same code,
+            // so such an entry is shown and treated as built in (issue #189)
+            if (isset($languages[$lang_code]) && in_array($lang_code, $languageFileCodes, true)) {
+                $languages[$lang_code]['built_in'] = true;
+            }
             if (!isset($languages[$lang_code])) {
                 $thisLang = [
                     'code' => $lang_code,
@@ -85,6 +91,39 @@ class Language {
         return !empty($result) ? reset($result) : null;
     }
 
+    /**
+     * The codes of all custom system languages, whether switched on or not
+     */
+    public function getCustomSystemLanguageCodes(): array
+    {
+        $systemLanguages = $this->module->framework->getSubSettings('add-language', null) ?? [];
+        $codes = [];
+        foreach ($systemLanguages as $lang) {
+            $langCode = $lang['language-code'] ?? null;
+            if ($langCode === null || $langCode === '') {
+                continue;
+            }
+            $codes[] = (string) $langCode;
+        }
+        return $codes;
+    }
+
+    /**
+     * Whether the project has a language of its own with this code. It can share the code with
+     * a custom system language that was added or switched on later: the project's own language
+     * is then the one used, edited and deleted in the project (issue #189). The language files
+     * of the module always win.
+     */
+    public function isProjectCustomLanguage(string $lang_code): bool
+    {
+        if (empty($this->project_id) || array_key_exists($lang_code, $this->getBuiltInLanguages(false))) {
+            return false;
+        }
+        $languages = json_decode($this->module->framework->getProjectSetting('languages', $this->project_id) ?? '[]', true);
+        $thisLanguage = is_array($languages) ? ($languages[$lang_code] ?? null) : null;
+        return is_array($thisLanguage) && ($thisLanguage['built_in'] ?? false) !== true;
+    }
+
     public function getBuiltInLanguages(bool $includeCustomSystemLanguages = true): array
     {
         $langs = array();
@@ -134,14 +173,11 @@ class Language {
         $savedLanguage = $this->getSavedLanguage();
         $requestedLanguage = $this->getRequestedLanguage();
         if ( !empty($requestedLanguage) && array_key_exists($requestedLanguage, $languages) ) {
-            $this->module->log('Using requested system language: ' . $requestedLanguage);
             return $requestedLanguage;
         }
         if (!empty($savedLanguage) && array_key_exists($savedLanguage, $languages)) {
-            $this->module->log('Using saved system language: ' . $savedLanguage);
             return $savedLanguage;
         }
-        $this->module->log('Using default system language: ' . $defaultSystemLanguage);
         return $defaultSystemLanguage;
     }
 
@@ -184,8 +220,9 @@ class Language {
         if (!is_array($thisLanguage) || $thisLanguage['built_in'] === true) {
             return $this->getCustomBuiltinLanguageDirection($currentLanguage)   ;
         }
-        if (array_key_exists('direction', $thisLanguage)) {
-            return $thisLanguage['direction'];
+        // Only ltr and rtl: an older version stored any text it was sent (GHSA-qj7g-f94m-53hx)
+        if (($thisLanguage['direction'] ?? null) === 'rtl') {
+            return 'rtl';
         }
         return 'ltr';
     }
@@ -299,12 +336,9 @@ class Language {
 
     public function getLanguageStrings(string $lang_code): array
     {
-        $builtInLanguageStrings = $this->getBuiltInLanguageStrings($lang_code);
-        if (empty($this->project_id)) {
-            return  $builtInLanguageStrings ?? [];
-        }
-        if ($this->isBuiltInLanguage($lang_code)) {
-            return $builtInLanguageStrings ?? [];
+        // A project's own language wins over a custom system language with the same code (issue #189)
+        if (empty($this->project_id) || ($this->isBuiltInLanguage($lang_code) && !$this->isProjectCustomLanguage($lang_code))) {
+            return $this->getBuiltInLanguageStrings($lang_code);
         }
 
         $settingName = self::LANGUAGE_PREFIX . $lang_code;
@@ -335,7 +369,7 @@ class Language {
         $languages[$lang_code] = $languages[$lang_code] ?? [];
         $languages[$lang_code]['code'] = $lang_code;
         if (!empty($direction)) {
-            $languages[$lang_code]['direction'] = $direction;
+            $languages[$lang_code]['direction'] = $direction === 'rtl' ? 'rtl' : 'ltr';
         }
         $this->module->framework->setProjectSetting('languages', json_encode($languages), $this->project_id);
     }
@@ -426,7 +460,6 @@ class Language {
             if ( isset($requestedLanguage) && !empty($requestedLanguage) && array_key_exists($requestedLanguage, $builtInLanguages) ) {
                 $currentLanguage = $requestedLanguage;
             }
-            $this->module->log("Current system language: " . $currentLanguage);   
             $this->storeLanguageChoice($currentLanguage);     
             $this->selectSystemLanguage($currentLanguage);
         } catch (\Exception $e) {

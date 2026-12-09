@@ -104,9 +104,16 @@ class AjaxHandler
                 throw new REDCapProException("No language strings provided or invalid format");
             }
             $direction = $this->params['direction'] ?? 'ltr';
+            // The direction is printed into every page of the project (GHSA-qj7g-f94m-53hx)
+            if ( !in_array($direction, [ 'ltr', 'rtl' ], true) ) {
+                throw new REDCapProException("Invalid language direction");
+            }
             $language = new Language($this->module);
             $builtInLanguages = $language->getBuiltInLanguages();
-            if (isset($builtInLanguages[$languageCode])) {
+            // The project's own language can still be edited when a custom system language
+            // has the same code (issue #189)
+            $isProjectLanguage = is_string($languageCode) && $language->isProjectCustomLanguage($languageCode);
+            if (isset($builtInLanguages[$languageCode]) && !$isProjectLanguage) {
                 throw new REDCapProException("Cannot overwrite built-in language: " . $languageCode);
             }
             // A new code is shown on the settings page and in the language menus: letters, digits,
@@ -114,6 +121,11 @@ class AjaxHandler
             $isExisting = is_string($languageCode) && array_key_exists($languageCode, $language->getLanguages(false));
             if ( !$isExisting && (!is_string($languageCode) || preg_match('/^[\p{L}\p{N}][\p{L}\p{N} _.()\-]{0,63}$/u', $languageCode) !== 1) ) {
                 throw new REDCapProException("Language codes may only contain letters, digits, spaces and _ . - ( )");
+            }
+            // Nor can a new language take the code of a custom system language that is switched off,
+            // so that a project language and a system language do not come to share a code (issue #189)
+            if ( !$isExisting && in_array($languageCode, $language->getCustomSystemLanguageCodes(), true) ) {
+                throw new REDCapProException("This code is reserved for a system language: " . $languageCode);
             }
             // $language->setLanguageActiveStatus($languageCode, false);
             $language->setLanguageStrings($languageCode, $languageStrings, $direction);
@@ -141,6 +153,11 @@ class AjaxHandler
                 throw new REDCapProException("No language code provided");
             }
             $language = new Language($this->module);
+            // Only languages the project already has can be switched on or off. Otherwise this
+            // would add a language without the checks of setLanguage (issue #189)
+            if ( !is_string($languageCode) || !array_key_exists($languageCode, $language->getLanguages(false)) ) {
+                throw new REDCapProException("Language code not found: " . $languageCode);
+            }
             $language->setLanguageActiveStatus($languageCode, $this->params['active']);
             return [ 'status' => 'ok' ];
         } catch ( \Throwable $e ) {
@@ -167,7 +184,10 @@ class AjaxHandler
             }
             $language = new Language($this->module);
             $builtInLanguages = $language->getBuiltInLanguages();
-            if (isset($builtInLanguages[$languageCode])) {
+            // The project's own language can still be deleted when a custom system language
+            // has the same code (issue #189)
+            $isProjectLanguage = is_string($languageCode) && $language->isProjectCustomLanguage($languageCode);
+            if (isset($builtInLanguages[$languageCode]) && !$isProjectLanguage) {
                 throw new REDCapProException("Cannot delete built-in language: " . $languageCode);
             }
             $language->deleteLanguage($languageCode);

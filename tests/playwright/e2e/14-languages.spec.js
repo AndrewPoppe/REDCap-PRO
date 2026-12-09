@@ -980,6 +980,28 @@ test.describe('system language settings', () => {
         }
     }
 
+    /**
+     * Upload a language file the way the module configuration dialog does, and return its edoc ID
+     * @param {Page} adminPage
+     * @param {string} code
+     * @param {string} contents
+     */
+    async function uploadLanguageFile(adminPage, code, contents) {
+        await adminPage.goto(versionUrl('ExternalModules/manager/control_center.php'));
+        const upload = await adminPage.request.post(
+            versionUrl(`ExternalModules/manager/ajax/save-file.php?pid=&moduleDirectoryPrefix=${config.modulePrefix}`),
+            {
+                multipart: {
+                    redcap_csrf_token: await csrfToken(adminPage),
+                    'language-file____0': { name: `${code}.ini`, mimeType: 'text/plain', buffer: Buffer.from(contents) },
+                },
+            }
+        );
+        const edoc = JSON.parse(JSON.parse(await upload.text()).myfiles)['language-file____0'];
+        expect(edoc, 'the uploaded language file').toMatch(/^\d+$/);
+        return edoc;
+    }
+
     test('the system default language applies to projects without a default of their own', async ({ adminPage, participantPage, snap }) => {
         await withSystemSettings(adminPage, { 'reserved-language-system': 'Français' }, async () => {
             await participantPage.goto(loginUrl(project.pid));
@@ -1013,18 +1035,7 @@ test.describe('system language settings', () => {
 
     test('a custom system language from the module configuration is offered in every project as a built-in language', async ({ adminPage, participantPage, snap }) => {
         const code = unique('Pirate');
-        await adminPage.goto(versionUrl('ExternalModules/manager/control_center.php'));
-        const upload = await adminPage.request.post(
-            versionUrl(`ExternalModules/manager/ajax/save-file.php?pid=&moduleDirectoryPrefix=${config.modulePrefix}`),
-            {
-                multipart: {
-                    redcap_csrf_token: await csrfToken(adminPage),
-                    'language-file____0': { name: `${code}.ini`, mimeType: 'text/plain', buffer: Buffer.from('login_title = "Ahoy Login"\n') },
-                },
-            }
-        );
-        const edoc = JSON.parse(JSON.parse(await upload.text()).myfiles)['language-file____0'];
-        expect(edoc, 'the uploaded language file').toMatch(/^\d+$/);
+        const edoc = await uploadLanguageFile(adminPage, code, 'login_title = "Ahoy Login"\n');
 
         await withSystemSettings(adminPage, {
             'add-language': [true],
@@ -1050,6 +1061,42 @@ test.describe('system language settings', () => {
         await participantPage.reload();
         await expectLoginPageIn(participantPage, EN);
         await expect(participantPage.locator('body')).toHaveAttribute('dir', 'ltr');
+    });
+
+    // Issue #190: the posted code was HTML-escaped before it was compared with the known codes,
+    // so no project setting could be saved while such a code was the system default
+    test('the Settings page saves while the system default language has an apostrophe in its code', async ({ adminPage, participantPage, snap }) => {
+        const code = unique("Hawai'i-");
+        const edoc = await uploadLanguageFile(adminPage, code, 'login_title = "Aloha Login"\n');
+
+        await withSystemSettings(adminPage, {
+            'add-language': [true],
+            'language-code': [code],
+            'language-file': [edoc],
+            'language-direction': ['ltr'],
+            'language-active': [true],
+            'reserved-language-system': code,
+        }, async () => {
+            await openSettings(adminPage, project.pid);
+            const select = adminPage.locator('select[name="reserved-language-project"]');
+            await expect(select).toHaveValue(code);
+            const phone = adminPage.locator('input[name="pc-phone"]');
+            const number = `555-${Date.now() % 10000}`;
+            await phone.fill(number);
+            await phone.dispatchEvent('change');
+            await saveSettings(adminPage);
+
+            await expect(select).not.toHaveClass(/is-invalid/);
+            await expect(select).toHaveValue(code);
+            await snap(adminPage, 'Settings saved with an apostrophe in the system default language');
+            const settings = await getModuleSettings(adminPage, project.pid);
+            expect(settings['pc-phone']).toBe(number);
+            // The system default is not stored as the project's own choice
+            expect(settings['reserved-language-project'] ?? null).toBeNull();
+
+            await participantPage.goto(loginUrl(project.pid));
+            await expect(participantPage.locator('h2.title')).toHaveText('Aloha Login');
+        });
     });
 
     test('the module configuration refuses invalid custom languages', async ({ adminPage }) => {

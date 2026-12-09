@@ -16,7 +16,8 @@ class UI
         $this->language = new Language($this->module);
         $this->languageList = $this->language->getLanguages(true);
         $this->currentLanguage = $this->language->getCurrentLanguage();
-        $this->languageDirection = $this->language->getCurrentLanguageDirection();
+        // Printed unescaped into the page header: ltr or rtl only (GHSA-qj7g-f94m-53hx)
+        $this->languageDirection = $this->language->getCurrentLanguageDirection() === 'rtl' ? 'rtl' : 'ltr';
     }
 
     private function showLanguageOptions()
@@ -31,7 +32,7 @@ class UI
                 <ul class="dropdown-menu" id="languageDropdownMenu">
                 ';
             foreach ($this->languageList as $lang_key => $lang_item) {
-                $langCode  = $lang_item['code'] ?? $lang_key;
+                $langCode  = htmlspecialchars((string) ($lang_item['code'] ?? $lang_key), ENT_QUOTES);
                 $response .= '<li class="dropdown-item" style="cursor: pointer;"><a href="" class="languageSelect" value="' . $langCode . '">' . $langCode . '</a></li>';
             }
                 $response .= '</ul></div></div>
