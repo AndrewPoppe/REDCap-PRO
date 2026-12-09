@@ -232,7 +232,7 @@ abstract class RedcapProTestCase extends \ExternalModules\ModuleBaseTest
      * Store a file the way REDCap stores uploaded files (local edoc storage) and return its doc_id.
      * The metadata row is rolled back and the file is deleted after the test.
      */
-    protected function createEdoc(string $contents, string $docName = 'unit-test.ini') : int
+    protected function createEdoc(string $contents, string $docName = 'unit-test.ini', string $mimeType = 'text/plain') : int
     {
         $storedName = 'rcpro_unit_test_' . bin2hex(random_bytes(8)) . '_' . $docName;
         $path       = EDOC_PATH . \Files::getLocalStorageSubfolder(null, true) . $storedName;
@@ -241,7 +241,7 @@ abstract class RedcapProTestCase extends \ExternalModules\ModuleBaseTest
         $this->module->query(
             'INSERT INTO redcap_edocs_metadata (stored_name, mime_type, doc_name, doc_size, file_extension, stored_date)
              VALUES (?, ?, ?, ?, ?, NOW())',
-            [ $storedName, 'text/plain', $docName, strlen($contents), pathinfo($docName, PATHINFO_EXTENSION) ]
+            [ $storedName, $mimeType, $docName, strlen($contents), pathinfo($docName, PATHINFO_EXTENSION) ]
         );
         $result = $this->module->query('SELECT doc_id FROM redcap_edocs_metadata WHERE stored_name = ?', [ $storedName ]);
         return (int) $result->fetch_assoc()['doc_id'];

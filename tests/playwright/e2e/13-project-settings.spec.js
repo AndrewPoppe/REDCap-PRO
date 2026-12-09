@@ -36,7 +36,7 @@ const TEXT = {
     preventEmailCheckbox: 'Checking this will require that they login using their participant username only.',
     timeoutCard: 'Timeout Time',
     timeoutLabel: 'Enter the number of minutes of inactivity before participant is logged out',
-    timeoutErrPositive: 'Timeout time must be a positive integer',
+    timeoutErrPositive: 'Timeout time must be a positive number',
     timeoutErrMax: (/** @type {number} */ max) => `Timeout time must be no more than ${max} minutes`,
     mfaCard: 'Multi-Factor Authentication (MFA)',
     mfaCheckbox: 'Checking this will require MFA.',
@@ -50,6 +50,7 @@ const TEXT = {
     logoCard: 'Header Logo',
     logoClear: 'Remove custom logo and restore the default',
     logoTypeErr: 'Invalid file type. Please upload a JPG, PNG, GIF, SVG, or WebP image.',
+    logoSizeErr: 'Image file is too large. Maximum allowed size is 2 MB.',
     contactCard: 'Primary Contact Person',
     emailErr: 'Invalid email format',
     contactUs: 'Please contact your study coordinator',
@@ -580,7 +581,11 @@ test.describe('Prevent Email Login', () => {
 test.describe('Timeout Time', () => {
     const TIMEOUT_SYSTEM = { 'allow-project-timeout-time-override': true, 'timeout-time': '5', 'timeout-time-maximum': '10' };
 
-    test('when the system allows an override, the project timeout is validated and saved', async ({ adminPage, snap }) => {
+    test('when the system allows an override, the project timeout is validated and saved', async ({ adminPage, participantPage, snap }) => {
+        const participant = await createParticipant(adminPage, project.pid, { firstName: 'Dee', lastName: 'Fault' });
+        await loginOnSurvey(participantPage, project.surveyUrl, participant);
+        /** The project's own timeout, null when it follows the system default */
+        const storedTimeout = async () => (await getModuleSettings(adminPage, project.pid))['timeout-time'] ?? null;
         await withSystemSettings(adminPage, TIMEOUT_SYSTEM, async () => {
             await openSettings(adminPage);
             const timeoutCard = card(adminPage, TEXT.timeoutCard);
@@ -593,28 +598,82 @@ test.describe('Timeout Time', () => {
             await fillField(input, '8');
             await saveSettings(adminPage);
             await expect(input).toHaveValue('8');
-            expect((await getModuleSettings(adminPage, project.pid))['timeout-time']).toBe(8);
+            expect(await storedTimeout()).toBe(8);
 
-            for (const [value, message] of [['-3', TEXT.timeoutErrPositive], ['11', TEXT.timeoutErrMax(10)]]) {
+            for (const [value, message] of [['-3', TEXT.timeoutErrPositive], ['0', TEXT.timeoutErrPositive], ['abc', TEXT.timeoutErrPositive], ['11', TEXT.timeoutErrMax(10)]]) {
                 await fillField(input, value);
                 await saveSettings(adminPage);
                 await expect(fieldError(adminPage, 'timeout-time')).toHaveText(message);
                 await expect(input).toHaveValue('8');
             }
             await snap(adminPage, 'timeout above the maximum refused');
-            expect((await getModuleSettings(adminPage, project.pid))['timeout-time']).toBe(8);
+            expect(await storedTimeout()).toBe(8);
 
-            // Decimals are cut to whole minutes
+            // Decimals are kept, as on the system settings page. They used to be cut to whole minutes.
             await fillField(input, '6.9');
             await saveSettings(adminPage);
-            await expect(input).toHaveValue('6');
+            await expect(input).toHaveValue('6.9');
+            expect(await storedTimeout()).toBe(6.9);
+            expect(await surveyTimeoutMinutes(participantPage, project.surveyUrl)).toBe(6.9);
 
-            // Blank stores the current system timeout as the project's own value, so a later
-            // change of the system timeout does not reach this project
+            // A stored value above a maximum lowered since is shown, and sending it back unchanged
+            // does not stop the rest of the page from saving. A new value above it is still refused.
+            await fillField(input, '8');
+            await saveSettings(adminPage);
+            await saveModuleSettings(adminPage, null, { 'timeout-time-maximum': '6' });
+            await openSettings(adminPage);
+            await expect(input).toHaveValue('8');
+            await fillField(contactInput(adminPage, 'phone'), '555-0186');
+            await saveSettings(adminPage, { keepDialog: true });
+            await expect(adminPage.locator('.swal2-popup.swal2-icon-success')).toContainText(TEXT.saved);
+            await closeSettingsDialog(adminPage);
+            expect(await storedTimeout()).toBe(8);
+            await fillField(input, '7');
+            await saveSettings(adminPage);
+            await expect(fieldError(adminPage, 'timeout-time')).toHaveText(TEXT.timeoutErrMax(6));
+            expect(await storedTimeout()).toBe(8);
+            await saveModuleSettings(adminPage, null, { 'timeout-time-maximum': '10' });
+            await openSettings(adminPage);
+
+            // The system value, written in any way, follows the system default too
+            await fillField(input, '5.0');
+            await saveSettings(adminPage);
+            await expect(input).toHaveValue('');
+            expect(await storedTimeout()).toBeNull();
+
+            // Blank follows the system default. It used to store the current system timeout as the
+            // project's own value, so a later change of the system timeout did not reach the project.
+            await fillField(input, '8');
+            await saveSettings(adminPage);
+            expect(await storedTimeout()).toBe(8);
             await fillField(input, '');
             await saveSettings(adminPage);
-            await expect(input).toHaveValue('5');
-            expect((await getModuleSettings(adminPage, project.pid))['timeout-time']).toBe(5);
+            await expect(input).toHaveValue('');
+            expect(await storedTimeout()).toBeNull();
+        });
+        await withSystemSettings(adminPage, { ...TIMEOUT_SYSTEM, 'timeout-time': '7' }, async () => {
+            await openSettings(adminPage);
+            const timeoutCard = card(adminPage, TEXT.timeoutCard);
+            await expect(timeoutCard.locator('input[name="timeout-time"]')).toHaveValue('');
+            await expect(timeoutCard).toContainText('Leave this value blank to set to the system default of 7 minutes.');
+            expect(await surveyTimeoutMinutes(participantPage, project.surveyUrl)).toBe(7);
+        });
+    });
+
+    test('a system timeout under a minute does not stop the page from saving', async ({ adminPage }) => {
+        await saveModuleSettings(adminPage, project.pid, { 'timeout-time': null });
+        await withSystemSettings(adminPage, { 'allow-project-timeout-time-override': true, 'timeout-time': '0.5', 'timeout-time-maximum': '' }, async () => {
+            await openSettings(adminPage);
+            const timeoutCard = card(adminPage, TEXT.timeoutCard);
+            await expect(timeoutCard.locator('input[name="timeout-time"]')).toHaveValue('');
+            await expect(timeoutCard).toContainText('Leave this value blank to set to the system default of 0.5 minutes.');
+            await fillField(contactInput(adminPage, 'phone'), '555-0105');
+            await saveSettings(adminPage, { keepDialog: true });
+            await expect(adminPage.locator('.swal2-popup.swal2-icon-success')).toContainText(TEXT.saved);
+            await closeSettingsDialog(adminPage);
+            const settings = await getModuleSettings(adminPage, project.pid);
+            expect(settings['pc-phone']).toBe('555-0105');
+            expect(settings['timeout-time'] ?? null).toBeNull();
         });
     });
 
@@ -795,6 +854,34 @@ test.describe('Header Logo', () => {
             await expect(logoCard.getByRole('img', { name: 'Current Logo' })).toHaveCount(0);
             await participantPage.reload();
             await expect(participantPage.locator('#rcpro-logo')).toHaveAttribute('src', /RCPro_Logo_Alternate\.svg/);
+        });
+    });
+
+    test('a logo that PHP refuses as too large is reported, and nothing on the page is saved', async ({ adminPage }) => {
+        await withSystemSettings(adminPage, { 'allow-custom-logo-system': true }, async () => {
+            await openSettings(adminPage);
+            const before = await getModuleSettings(adminPage, project.pid);
+            // PHP refuses a file larger than a MAX_FILE_SIZE field sent before it (UPLOAD_ERR_FORM_SIZE)
+            // without the module seeing the file, as it does one over upload_max_filesize (UPLOAD_ERR_INI_SIZE)
+            await adminPage.locator('#project-header-logo-file').evaluate((fileInput) => {
+                const limit = document.createElement('input');
+                limit.type = 'hidden';
+                limit.name = 'MAX_FILE_SIZE';
+                limit.value = '10';
+                fileInput.before(limit);
+            });
+            await card(adminPage, TEXT.logoCard).locator('input[name="project-header-logo-file"]')
+                .setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
+            const phone = `555-${String(Date.now()).slice(-4)}`;
+            await fillField(contactInput(adminPage, 'phone'), phone);
+            await saveSettings(adminPage, { keepDialog: true });
+            await expect(fieldError(adminPage, 'project-header-logo-file')).toHaveText(TEXT.logoSizeErr);
+            // It used to be skipped, and the page said "Settings saved"
+            await expect(adminPage.locator('.swal2-popup')).toHaveCount(0);
+            const after = await getModuleSettings(adminPage, project.pid);
+            expect(after['project-header-logo'] ?? null).toBe(before['project-header-logo'] ?? null);
+            expect(after['pc-phone']).toBe(before['pc-phone']);
+            expect(after['pc-phone']).not.toBe(phone);
         });
     });
 

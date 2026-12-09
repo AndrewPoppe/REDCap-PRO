@@ -33,6 +33,10 @@ require_once "src/classes/UI.php";
 class REDCapPRO extends AbstractExternalModule
 {
     const DEFAULT_TIMEOUT_MINUTES = 5;
+    // Header logos, as the setting descriptions say: JPG, PNG, GIF, SVG or WebP, up to 2 MB
+    const HEADER_LOGO_TYPES      = [ "image/jpeg", "image/png", "image/gif", "image/svg+xml", "image/webp" ];
+    const HEADER_LOGO_MAX_BYTES  = 2 * 1024 * 1024;
+    const HEADER_LOGO_UNREADABLE = "The header logo file could not be read.";
 
     // Read-only ajax actions that are safe to send a second time (see initializeJavascriptModuleObject)
     const AJAX_RETRY_ACTIONS = [
@@ -1709,6 +1713,29 @@ class REDCapPRO extends AbstractExternalModule
     }
 
     /**
+     * Why a stored file cannot be used as the header logo
+     *
+     * @param mixed $file what \REDCap::getFile() returned: [mime type, name, contents], or false
+     *                    (or nothing) when the file could not be found or read
+     *
+     * @return string|null the reason, or null when the file can be used
+     */
+    public static function headerLogoFileProblem($file) : ?string
+    {
+        $contents = is_array($file) ? (string) ($file[2] ?? "") : "";
+        if ( $contents === "" ) {
+            return self::HEADER_LOGO_UNREADABLE;
+        }
+        if ( !in_array($file[0] ?? null, self::HEADER_LOGO_TYPES, true) ) {
+            return "The header logo must be a JPG, PNG, GIF, SVG or WebP image.";
+        }
+        if ( strlen($contents) > self::HEADER_LOGO_MAX_BYTES ) {
+            return "The header logo must not be larger than 2 MB.";
+        }
+        return null;
+    }
+
+    /**
      * Make sure settings meet certain conditions.
      * 
      * This is called when a user clicks "Save" in either system or project
@@ -1771,6 +1798,18 @@ class REDCapPRO extends AbstractExternalModule
             }
             if ( $threshold !== '' && (!is_numeric($threshold) || $threshold < 0 || $threshold > 1) ) {
                 $message = "The reCAPTCHA score threshold must be a number between 0 and 1.";
+            }
+
+            // The system header logo is shown inline on every participant page
+            if ( !empty($settings["system-header-logo-file"]) ) {
+                try {
+                    $logoMessage = self::headerLogoFileProblem(\REDCap::getFile($settings["system-header-logo-file"]));
+                } catch ( \Throwable $e ) {
+                    $logoMessage = self::HEADER_LOGO_UNREADABLE;
+                }
+                if ( $logoMessage !== null ) {
+                    $message = $logoMessage;
+                }
             }
 
             $customLanguageMessage = $this->validateCustomLanguageSettings($settings);

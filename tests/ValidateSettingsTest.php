@@ -26,6 +26,9 @@ class ValidateSettingsTest extends RedcapProTestCase
     private const PROJECT_CONTEXT   = 'REDCapPRO project settings can only be changed on the REDCapPRO Settings and Study Staff pages.';
     private const LANGUAGE_ACTIVE   = 'Each active custom language must have a language file. Please deactivate if you wish to delete the file.';
     private const LANGUAGE_DIRECTION = 'Language direction must be specified.';
+    private const LOGO_TYPE         = 'The header logo must be a JPG, PNG, GIF, SVG or WebP image.';
+    private const LOGO_SIZE         = 'The header logo must not be larger than 2 MB.';
+    private const LOGO_UNREADABLE   = 'The header logo file could not be read.';
 
     private const IMPORT_SCRIPT = '/redcap_v17.6.7/ExternalModules/manager/ajax/import-settings.php';
 
@@ -317,6 +320,105 @@ class ValidateSettingsTest extends RedcapProTestCase
         ]);
 
         $this->assertSame(self::LANGUAGE_DIRECTION, $this->module->validateSettings($this->systemSettings($settings)));
+    }
+
+    // --- System header logo (issue #193) ---
+
+    /**
+     * @dataProvider headerLogoTypeProvider
+     */
+    public function testSystemHeaderLogoImageIsAccepted(string $mimeType)
+    {
+        $docId = $this->createEdoc('image bytes', 'logo', $mimeType);
+
+        $this->assertNull($this->module->validateSettings($this->systemSettings([ 'system-header-logo-file' => (string) $docId ])));
+    }
+
+    public function headerLogoTypeProvider() : array
+    {
+        return [
+            'JPG'  => [ 'image/jpeg' ],
+            'PNG'  => [ 'image/png' ],
+            'GIF'  => [ 'image/gif' ],
+            'SVG'  => [ 'image/svg+xml' ],
+            'WebP' => [ 'image/webp' ],
+        ];
+    }
+
+    public function testNoSystemHeaderLogoIsAccepted()
+    {
+        $this->assertNull($this->module->validateSettings($this->systemSettings([ 'system-header-logo-file' => null ])));
+    }
+
+    /**
+     * @dataProvider unsuitableHeaderLogoProvider
+     */
+    public function testUnsuitableSystemHeaderLogoIsRejected(string $contents, string $docName, string $mimeType, string $expectedMessage)
+    {
+        $docId = $this->createEdoc($contents, $docName, $mimeType);
+
+        $this->assertSame(
+            $expectedMessage,
+            $this->module->validateSettings($this->systemSettings([ 'system-header-logo-file' => (string) $docId ]))
+        );
+    }
+
+    public function unsuitableHeaderLogoProvider() : array
+    {
+        return [
+            'a PDF'                  => [ '%PDF-1.4', 'logo.pdf', 'application/pdf', self::LOGO_TYPE ],
+            'a text file'            => [ 'not an image', 'logo.txt', 'text/plain', self::LOGO_TYPE ],
+            'an image over 2 MB'     => [ str_repeat('x', 2 * 1024 * 1024 + 1), 'logo.png', 'image/png', self::LOGO_SIZE ],
+            'an empty file'          => [ '', 'logo.png', 'image/png', self::LOGO_UNREADABLE ],
+        ];
+    }
+
+    public function testSystemHeaderLogoOfExactly2MbIsAccepted()
+    {
+        $docId = $this->createEdoc(str_repeat('x', REDCapPRO::HEADER_LOGO_MAX_BYTES), 'logo.png', 'image/png');
+
+        $this->assertNull($this->module->validateSettings($this->systemSettings([ 'system-header-logo-file' => (string) $docId ])));
+    }
+
+    public function testSystemHeaderLogoThatDoesNotExistIsRejected()
+    {
+        // \REDCap::getFile() returns false for an unknown doc_id
+        $this->assertSame(
+            self::LOGO_UNREADABLE,
+            $this->module->validateSettings($this->systemSettings([ 'system-header-logo-file' => '2147483646' ]))
+        );
+    }
+
+    public function testSystemHeaderLogoIsNotCheckedInProjectContext()
+    {
+        $this->setProjectContext($this->createRedcapProject());
+        $this->actAs('rcpro_unit_admin_' . bin2hex(random_bytes(4)), true);
+
+        $this->assertNull($this->module->validateSettings([ 'system-header-logo-file' => '2147483646' ]));
+    }
+
+    /**
+     * @dataProvider headerLogoFileProvider
+     */
+    public function testHeaderLogoFileProblem($file, ?string $expectedMessage)
+    {
+        $this->assertSame($expectedMessage, REDCapPRO::headerLogoFileProblem($file));
+    }
+
+    public function headerLogoFileProvider() : array
+    {
+        return [
+            'a PNG'                                => [ [ 'image/png', 'logo.png', 'bytes' ], null ],
+            'an SVG'                               => [ [ 'image/svg+xml', 'logo.svg', '<svg/>' ], null ],
+            'not found (false)'                    => [ false, self::LOGO_UNREADABLE ],
+            'nothing returned (null)'              => [ null, self::LOGO_UNREADABLE ],
+            'storage could not be read (no bytes)' => [ [ 'image/png', 'logo.png', '' ], self::LOGO_UNREADABLE ],
+            'no contents at all'                   => [ [ 'image/png', 'logo.png', null ], self::LOGO_UNREADABLE ],
+            'not an image'                         => [ [ 'application/pdf', 'logo.pdf', '%PDF' ], self::LOGO_TYPE ],
+            'no MIME type'                         => [ [ null, 'logo', 'bytes' ], self::LOGO_TYPE ],
+            'exactly 2 MB'                         => [ [ 'image/png', 'logo.png', str_repeat('x', 2 * 1024 * 1024) ], null ],
+            'one byte over 2 MB'                   => [ [ 'image/png', 'logo.png', str_repeat('x', 2 * 1024 * 1024 + 1) ], self::LOGO_SIZE ],
+        ];
     }
 
     // --- Project context ---
