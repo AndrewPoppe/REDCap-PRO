@@ -789,10 +789,20 @@ class REDCapPRO extends AbstractExternalModule
         } else {
             $projectHelper->setProjectActive($pid, 1);
         }
-        $this->changeUserRole($this->safeGetUsername(), NULL, 3);
+        // The user who enables the module becomes a Manager only when the project has none yet:
+        // re-enabling it keeps the stored staff roles (GHSA-xw7c-653m-mp6m)
+        $username = $this->safeGetUsername();
+        $managers = array_filter((array) ($this->getProjectSetting("managers", $pid) ?? []), function ($manager) {
+            return trim((string) $manager) !== "";
+        });
+        $madeManager = $username !== "" && empty($managers);
+        if ( $madeManager ) {
+            $this->changeUserRole($username, NULL, 3);
+        }
         $this->logEvent("Module Enabled", [
-            "redcap_user" => $this->safeGetUsername(),
-            "version"     => $version
+            "redcap_user"  => $username,
+            "version"      => $version,
+            "made_manager" => $madeManager ? 1 : 0
         ]);
     }
 

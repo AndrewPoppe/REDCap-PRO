@@ -247,6 +247,46 @@ class StaffRolesTest extends RedcapProTestCase
         $this->assertSame('v9.9.9', $logs[0]['version']);
     }
 
+    // GHSA-xw7c-653m-mp6m
+    public function testReEnablingTheModuleKeepsTheStoredStaffRoles()
+    {
+        $this->assignRole('rcpro_unit_m', 3, $this->pid);
+        $this->assignRole('rcpro_unit_staff', 1, $this->pid);
+        (new ProjectHelper($this->module))->addProject($this->pid);
+        $this->actAs('rcpro_unit_staff');
+
+        $this->module->redcap_module_project_enable('v9.9.9', $this->pid);
+
+        $this->assertSame(1, $this->module->getUserRole('rcpro_unit_staff'));
+        $this->assertSame(3, $this->module->getUserRole('rcpro_unit_m'));
+        $this->assertCount(0, $this->findLogs('Changed user role'));
+        $this->assertSame('0', $this->findLogs('Module Enabled', [ 'made_manager' ])[0]['made_manager']);
+    }
+
+    public function testEnablingTheModuleInAProjectWhoseManagersListIsEmptyMakesTheEnablingUserAManager()
+    {
+        $this->module->setProjectSetting('managers', [ '', ' ' ], $this->pid);
+        $this->assignRole('rcpro_unit_staff', 2, $this->pid);
+        (new ProjectHelper($this->module))->addProject($this->pid);
+        $this->actAs('rcpro_unit_staff');
+
+        $this->module->redcap_module_project_enable('v9.9.9', $this->pid);
+
+        $this->assertSame(3, $this->module->getUserRole('rcpro_unit_staff'));
+        $this->assertSame('1', $this->findLogs('Module Enabled', [ 'made_manager' ])[0]['made_manager']);
+    }
+
+    public function testEnablingTheModuleWithoutAUsernameAddsNoManager()
+    {
+        \ExternalModules\ExternalModules::setUsername(null);
+        $this->assertSame('', $this->module->safeGetUsername());
+
+        $this->module->redcap_module_project_enable('v9.9.9', $this->pid);
+
+        $this->assertNull($this->module->getProjectSetting('managers', $this->pid));
+        $this->assertCount(0, $this->findLogs('Changed user role'));
+    }
+
     public function linkVisibilityProvider() : array
     {
         return [
