@@ -285,7 +285,8 @@ class ProjectHelper
             $link_id = $this->getLinkId($rcpro_participant_id, $rcpro_project_id);
             $SQL1    = "UPDATE redcap_external_modules_log_parameters SET value = ? WHERE log_id = ? AND name = 'active'";
             $result1 = $this->module->query($SQL1, [ $active, $link_id ]);
-            if ( $this->module->countLogsValidated("log_id = ? AND project_dag is not null", [ $link_id ]) > 0 ) {
+            // Any project: without this clause the framework limits the query to the current one (issue #147)
+            if ( $this->module->countLogsValidated("log_id = ? AND project_dag is not null AND (project_id IS NULL OR project_id IS NOT NULL)", [ $link_id ]) > 0 ) {
                 $SQL2 = "UPDATE redcap_external_modules_log_parameters SET value = ? WHERE log_id = ? AND name = 'project_dag'";
                 $result2 = $this->module->query($SQL2, [ $dag ?? "", $link_id ]);
             } else if ($dag !== null) {

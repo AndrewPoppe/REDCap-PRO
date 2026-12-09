@@ -337,6 +337,21 @@ class ProjectHelperTest extends RedcapProTestCase
         $this->assertSame((string) $dagId, $this->getLogParameter($enrollment['link_id'], 'project_dag'));
     }
 
+    public function testReEnrollmentWithADagWorksOutsideTheProjectOfTheEnrollment()
+    {
+        // Issue #147: the check for an existing DAG used to be limited to the current project
+        $pid        = $this->createRedcapProject();
+        $south      = $this->createDag($pid, 'Site South');
+        $p          = $this->createParticipant();
+        $enrollment = $this->enrollParticipant($p['id'], $pid, $this->createDag($pid, 'Site North'));
+        $this->projects->disenrollParticipant($p['id'], $enrollment['rcpro_project_id'], $p['username']);
+        $this->setProjectContext($this->createRedcapProject());
+
+        $this->assertTrue($this->projects->enrollParticipant($p['id'], $pid, $south, $p['username']));
+
+        $this->assertSame((string) $south, $this->getLogParameter($enrollment['link_id'], 'project_dag'));
+    }
+
     public function testReEnrollmentCanMoveTheParticipantToAnotherDag()
     {
         $pid        = $this->createRedcapProject();

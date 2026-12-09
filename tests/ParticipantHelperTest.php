@@ -237,6 +237,19 @@ class ParticipantHelperTest extends RedcapProTestCase
         $this->assertSame('system', $logs[0]['initiating_project_id']);
     }
 
+    public function testChangeEmailAddressRefusesSomethingThatIsNotAnEmailAddress()
+    {
+        $p     = $this->createParticipant();
+        $token = $this->helper->getOrCreateResetToken($p['id']);
+
+        $this->assertFalse($this->helper->changeEmailAddress($p['id'], 'not-an-address'));
+
+        $this->assertSame($p['email'], $this->helper->getEmail($p['id']));
+        $this->assertNotNull($this->helper->verifyPasswordResetToken($token, $reason));
+        $this->assertSame([], $this->findLogs('Changed Email Address'));
+        $this->assertCount(1, $this->findLogs('Refused invalid email address change'));
+    }
+
     public function testChangeEmailAddressDoesNotCheckWhetherTheAddressIsInUse()
     {
         $first  = $this->createParticipant();
@@ -311,12 +324,6 @@ class ParticipantHelperTest extends RedcapProTestCase
 
     public function testChangeNameOfUnknownParticipantFailsGracefully()
     {
-        $this->markTestIncomplete(
-            'Module bug: changeName() for an ID that is not a participant should fail like the other methods '
-            . '(return a falsy value), but raises a TypeError because getUserName() returns null and is passed '
-            . 'to getParticipant(string); src/classes/ParticipantHelper.php:73'
-        );
-
         $this->assertEmpty($this->helper->changeName(self::UNKNOWN_ID, 'Ann', 'Lee'));
     }
 
@@ -386,14 +393,6 @@ class ParticipantHelperTest extends RedcapProTestCase
 
     public function testParticipantRegisteredOutsideAProjectCanBeDeactivatedFromAProjectPage()
     {
-        $this->markTestIncomplete(
-            'Module bug: setActiveStatus() looks for the "active" parameter with a log query that is silently '
-            . 'limited to the current project (no "project_id IS NULL OR ..." clause as in the other queries). '
-            . 'For a participant row written under another project context (or none) it finds nothing, tries to '
-            . 'INSERT the parameter, hits the primary key and returns NULL: the participant stays active; '
-            . 'src/classes/ParticipantHelper.php:699. Latent: the only caller (src/cc_participants.php) runs without a project'
-        );
-
         $p = $this->createParticipant();
         $this->setProjectContext($this->createRedcapProject());
 
