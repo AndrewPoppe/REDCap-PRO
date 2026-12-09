@@ -51,10 +51,10 @@ if ( isset($_POST["id"]) && isset($project_id) ) {
     $rcpro_username    = $participantHelper->getUserName($rcpro_participant_id);
     if ( $rcpro_username === null ) {
         // Not a participant (issue #143)
-        echo "<script defer>Swal.fire({'title':'" . $module->tt("project_enroll_error") . "', 'icon':'error', 'showConfirmButton': false});</script>";
+        echo "<script defer>Swal.fire({'title':" . $module->toJavascriptString($module->tt("project_enroll_error")) . ", 'icon':'error', 'showConfirmButton': false});</script>";
     } elseif ( !$participantHelper->isParticipantActive($rcpro_participant_id) ) {
 
-        echo "<script defer>Swal.fire({'title':'" . $module->tt("project_enroll_participant_not_active") . "', 'html':'" . $module->tt("project_enroll_contact_admin") . "', 'icon':'info', 'showConfirmButton': false});</script>";
+        echo "<script defer>Swal.fire({'title':" . $module->toJavascriptString($module->tt("project_enroll_participant_not_active")) . ", 'html':" . $module->toJavascriptString($module->tt("project_enroll_contact_admin")) . ", 'icon':'info', 'showConfirmButton': false});</script>";
     } else {
 
         $redcap_dag = $dagHelper->getCurrentDag($module->safeGetUsername(), $module->framework->getProjectId());
@@ -69,11 +69,11 @@ if ( isset($_POST["id"]) && isset($project_id) ) {
         $result         = $projectHelper->enrollParticipant($rcpro_participant_id, $pid, $dag, $rcpro_username);
 
         if ( $result === -1 ) {
-            echo "<script defer>Swal.fire({'title':'" . $module->tt("project_enroll_participant_already_enrolled") . "', 'icon':'info', 'showConfirmButton': false});</script>";
+            echo "<script defer>Swal.fire({'title':" . $module->toJavascriptString($module->tt("project_enroll_participant_already_enrolled")) . ", 'icon':'info', 'showConfirmButton': false});</script>";
         } elseif ( $result === true || $result === 1 ) {
-            echo "<script defer>Swal.fire({'title':'" . $module->tt("project_enroll_participant_success") . "', 'icon':'success', 'showConfirmButton': false});</script>";
+            echo "<script defer>Swal.fire({'title':" . $module->toJavascriptString($module->tt("project_enroll_participant_success")) . ", 'icon':'success', 'showConfirmButton': false});</script>";
         } elseif ( !$result ) {
-            echo "<script defer>Swal.fire({'title':'" . $module->tt("project_enroll_error") . "', 'icon':'error', 'showConfirmButton': false});</script>";
+            echo "<script defer>Swal.fire({'title':" . $module->toJavascriptString($module->tt("project_enroll_error")) . ", 'icon':'error', 'showConfirmButton': false});</script>";
         }
     }
 }
@@ -336,7 +336,7 @@ $module->initializeJavascriptModuleObject();
         if (!window.csv_file_contents || window.csv_file_contents === "") {
             return;
         }
-        Swal.fire({ title: '<?= $module->tt("project_please_wait") ?>', allowOutsideClick: false, didOpen: () => { Swal.showLoading() }, onOpen: () => { Swal.showLoading() } });
+        Swal.fire({ title: <?= $module->toJavascriptString($module->tt("project_please_wait")) ?>, allowOutsideClick: false, didOpen: () => { Swal.showLoading() }, onOpen: () => { Swal.showLoading() } });
         RCPRO.ajax('importCsvEnroll', { data: window.csv_file_contents, confirm: true })
             .then((response) => {
                 Swal.close();
@@ -344,8 +344,8 @@ $module->initializeJavascriptModuleObject();
                 if (result.status != 'error') {
                     Swal.fire({
                         icon: 'success',
-                        html: '<?= $module->tt("project_enroll_successfully_enrolled") ?>',
-                        confirmButtonText: '<?= $module->tt("project_ok") ?>',
+                        html: <?= $module->toJavascriptString($module->tt("project_enroll_successfully_enrolled")) ?>,
+                        confirmButtonText: <?= $module->toJavascriptString($module->tt("project_ok")) ?>,
                         customClass: {
                             confirmButton: 'btn btn-primary',
                         },
@@ -354,7 +354,7 @@ $module->initializeJavascriptModuleObject();
                 } else {
                     Swal.fire({
                         icon: 'error',
-                        title: '<?= $module->tt("project_error") ?>',
+                        title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
                         html: result.message,
                         showConfirmButton: false
                     });
@@ -366,7 +366,7 @@ $module->initializeJavascriptModuleObject();
     }
 
     RCPRO.handleFiles = function () {
-        Swal.fire({ title: '<?= $module->tt("project_please_wait") ?>', allowOutsideClick: false, didOpen: () => { Swal.showLoading() }, onOpen: () => { Swal.showLoading() } });
+        Swal.fire({ title: <?= $module->toJavascriptString($module->tt("project_please_wait")) ?>, allowOutsideClick: false, didOpen: () => { Swal.showLoading() }, onOpen: () => { Swal.showLoading() } });
         if (this.files.length !== 1) {
             return;
         }
@@ -389,7 +389,7 @@ $module->initializeJavascriptModuleObject();
                     } else {
                         Swal.fire({
                             icon: 'error',
-                            title: '<?= $module->tt("project_error") ?>',
+                            title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
                             html: result.message,
                             showConfirmButton: false
                         });

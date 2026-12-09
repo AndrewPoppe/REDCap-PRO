@@ -81,22 +81,26 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
 
 <div class="manageContainer wrapper" style="display: none;">
     <h2><?= $module->tt('project_staff_title') ?></h2>
-    <p><?= $module->tt('project_staff_set') ?> <span id="infotext" onclick="(function() {
+    <p><?= $module->tt('project_staff_set') ?> <span id="infotext"><?= $module->tt('project_staff_instructions5') ?></span></p>
+    <script>
+        // A script rather than an inline handler, so that translations can hold quotes (issue #120)
+        document.getElementById("infotext").addEventListener("click", function () {
             Swal.fire({
                 icon: 'info',
                 iconColor: 'black',
-                title: '<?= $module->tt('project_staff_roles') ?>',
-                confirmButtonText: '<?= $module->tt('project_staff_got_it') ?>',
+                title: <?= $module->toJavascriptString($module->tt("project_staff_roles")) ?>,
+                confirmButtonText: <?= $module->toJavascriptString($module->tt("project_staff_got_it")) ?>,
                 confirmButtonColor: '<?php echo $module::$COLORS["secondary"]; ?>',
-                html: '<?= $module->tt('project_staff_instructions1') ?><br><br>'+
-                    '<div style=\'text-align:left;\'>'+
-                        '<ul>'+
-                            '<li><?= $module->tt('project_staff_instructions2') ?></li>'+
-                            '<li><?= $module->tt('project_staff_instructions3') ?></li>'+
-                            '<li><?= $module->tt('project_staff_instructions4') ?></li>'+
-                        '</ul><br>'+
-                        '</div>'
-            })})();"><?= $module->tt('project_staff_instructions5') ?></span></p>
+                html: <?= $module->toJavascriptString(
+                    $module->tt("project_staff_instructions1") . "<br><br><div style='text-align:left;'><ul>"
+                    . "<li>" . $module->tt("project_staff_instructions2") . "</li>"
+                    . "<li>" . $module->tt("project_staff_instructions3") . "</li>"
+                    . "<li>" . $module->tt("project_staff_instructions4") . "</li>"
+                    . "</ul><br></div>"
+                ) ?>
+            });
+        });
+    </script>
     <div id="loading-container" class="loader-container">
         <div id="loading" class="loader"></div>
     </div>
@@ -184,19 +188,19 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
                 },
                 columns: [
                     {
-                        title: '<?= $module->tt('project_username'); ?>',
+                        title: <?= $module->toJavascriptString($module->tt("project_username")) ?>,
                         data: 'username'
                     },
                     {
-                        title: '<?= $module->tt('project_name'); ?>',
+                        title: <?= $module->toJavascriptString($module->tt("project_name")) ?>,
                         data: 'fullname'
                     },
                     {
-                        title: '<?= $module->tt('project_email'); ?>',
+                        title: <?= $module->toJavascriptString($module->tt("project_email")) ?>,
                         data: 'email'
                     },
                     {
-                        title: '<?= $module->tt('project_user_role'); ?>',
+                        title: <?= $module->toJavascriptString($module->tt("project_user_role")) ?>,
                         data: function (row, type, val, meta) {
                             if (type === 'display') {
                                 const select = document.createElement('select');
@@ -205,10 +209,10 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
                                 $(select).addClass('role_select');
                                 $(select).attr('orig_value', row.role);
                                 $(select).attr('form', 'manage-users-form');
-                                select.add(new Option('<?= $module->tt('project_staff_no_access'); ?>', 0, row.role == 0 ? 'selected' : ''));
-                                select.add(new Option('<?= $module->tt('project_staff_monitor'); ?>', 1, row.role == 1 ? 'selected' : ''));
-                                select.add(new Option('<?= $module->tt('project_staff_user'); ?>', 2, row.role == 2 ? 'selected' : ''));
-                                select.add(new Option('<?= $module->tt('project_staff_manager'); ?>', 3, row.role == 3 ? 'selected' : ''));
+                                select.add(new Option(<?= $module->toJavascriptString($module->tt("project_staff_no_access")) ?>, 0, row.role == 0 ? 'selected' : ''));
+                                select.add(new Option(<?= $module->toJavascriptString($module->tt("project_staff_monitor")) ?>, 1, row.role == 1 ? 'selected' : ''));
+                                select.add(new Option(<?= $module->toJavascriptString($module->tt("project_staff_user")) ?>, 2, row.role == 2 ? 'selected' : ''));
+                                select.add(new Option(<?= $module->toJavascriptString($module->tt("project_staff_manager")) ?>, 3, row.role == 3 ? 'selected' : ''));
 
                                 return select.outerHTML;
                             }

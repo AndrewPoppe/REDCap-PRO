@@ -798,6 +798,17 @@ class AjaxHandlerTest extends RedcapProTestCase
         $this->assertSame('Language not found', $this->ajax('getLanguage', [ 'languageCode' => 'Unitish' ]));
     }
 
+    public function testNewLanguageCodeWithMarkupIsRefused()
+    {
+        $this->module->setSystemSetting('allow-project-language-manager', true);
+        $this->actAsStaffWithRole(3);
+        $refused = [ 'error' => 'Language codes may only contain letters, digits, spaces and _ . - ( )' ];
+
+        $this->assertSame($refused, $this->ajax('setLanguage', [ 'code' => 'Pirate" onmouseover="alert(1)', 'strings' => [ 'a' => 'b' ] ]));
+        $this->assertSame($refused, $this->ajax('setLanguage', [ 'code' => '<img src=x>', 'strings' => [ 'a' => 'b' ] ]));
+        $this->assertSame([ 'status' => 'ok' ], $this->ajax('setLanguage', [ 'code' => 'Português (Brasil)', 'strings' => [ 'a' => 'b' ] ]));
+    }
+
     public function testBuiltInLanguagesCannotBeOverwrittenOrDeleted()
     {
         $this->module->setSystemSetting('allow-project-language-manager', true);

@@ -126,7 +126,7 @@ $module->tt_transferToJavascriptModuleObject();
                 buttons: [
                     'colvis',
                 {
-                    text: '<?= $module->tt("project_logs_restore_default") ?>',
+                    text: <?= $module->toJavascriptString($module->tt("project_logs_restore_default")) ?>,
                     action: function (e, dt, node, config) {
                         dt.state.clear();
                         window.location.reload();
