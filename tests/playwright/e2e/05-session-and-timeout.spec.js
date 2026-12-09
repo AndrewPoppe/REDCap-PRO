@@ -293,11 +293,8 @@ test.describe('inactivity warning', () => {
         await snap(page, 'still on the survey');
     });
 
-    // Module bug: src/rcpro_base.js:74-75 formats the countdown through a Date in local time;
-    // offsets that are not whole hours show wrong minutes.
-    // Expected: 88 seconds before the logout the warning says 1:28, in any time zone.
-    // Actual: at UTC+5:30 it says 31:28.
-    test.fixme('the countdown is right in a time zone that is not a whole number of hours from UTC', async ({ browser }) => {
+    // Issue #157: the countdown used to be formatted through a Date in the local time zone
+    test('the countdown is right in a time zone that is not a whole number of hours from UTC', async ({ browser }) => {
         const context = await newParticipantContext(browser, { contextOptions: { timezoneId: 'Asia/Kolkata' } });
         try {
             const page = await context.newPage();

@@ -70,9 +70,10 @@ rcpro.logoutWarning = function () {
             timerInterval = setInterval(() => {
                 const content = Swal.getHtmlContainer()
                 if (content) {
-                    let remaining = (rcpro.timeout_minutes * 60) - rcpro.seconds;
-                    let rDate = new Date(remaining * 1000);
-                    let formatted = `${rDate.getMinutes()}:${String(rDate.getSeconds()).padStart(2, 0)}`;
+                    // Formatted from the number of seconds: a Date would add the local time zone's
+                    // offset, which is wrong where it is not a whole number of hours (issue #157)
+                    let remaining = Math.max(0, Math.floor((rcpro.timeout_minutes * 60) - rcpro.seconds));
+                    let formatted = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
                     content.innerHTML = `<strong>${rcpro.timeout_message1.replace("{SECONDS}", formatted)}</strong><br>${rcpro.timeout_message2}`;
                 }
             }, 100)

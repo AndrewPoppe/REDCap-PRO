@@ -411,11 +411,8 @@ test.describe('Auto-enrollment in further projects', () => {
         await expect(await moduleLogRows(adminPage, secondAutoEnrollProject.pid, participant.username, 'Enrolled Participant')).toHaveCount(1);
     });
 
-    // Module bug: src/create-account.php:104-107
-    // Expected: the study team is told about every automatic enrollment ("Email address to notify
-    // when new participants are auto-enrolled"). Actual: only src/create-account.php:104-107 sends
-    // the notification; the auto-enrollment at survey access (REDCapPRO.php:428-432) sends none.
-    test.fixme('auto-enrollment at survey access notifies the study team too', async ({ adminPage, participantPage: page, newParticipantPage, mail }) => {
+    // Issue #156: only the self-registration form used to send the notification
+    test('auto-enrollment at survey access notifies the study team too', async ({ adminPage, participantPage: page, newParticipantPage, mail }) => {
         const team = await notificationAddress(adminPage, secondAutoEnrollProject);
         const participant = await selfRegister(page, autoEnrollProject, { firstName: 'Nat', lastName: 'Notified' });
         await setPassword(page, participant.createPasswordUrl);

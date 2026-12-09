@@ -498,7 +498,6 @@ $module->framework->tt_transferToJavascriptModuleObject();
     }
 
     window.rcpro.showModal = function (results) {
-        console.log(results);
         const modal = $('#authAppInfoModal');
         modal.find('#authenticatorAppQr').attr('src', results.url);
         modal.find('#authenticatorAppUrl').attr('href', results.url);
