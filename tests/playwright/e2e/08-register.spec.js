@@ -709,13 +709,7 @@ test.describe('CSV import', () => {
         await snap(page, 'imported into own dag');
     });
 
-    // Module bug: src/classes/CsvRegisterImport.php:31-32
-    // Expected: Excel's CRLF line endings work like LF. Actual: nothing happens at all, no preview and
-    // no error. CsvRegisterImport::parseCsvString() (src/classes/CsvRegisterImport.php:31-32) passes
-    // "\r\n" as the str_getcsv() separator, which PHP 8 rejects with a ValueError ("Argument #2
-    // ($separator) must be a single character", found in the module log); the AJAX call returns
-    // null and register.php:387 fails in JSON.parse.
-    test.fixme('a file saved with Windows line endings is previewed like any other', async ({ adminPage: page }) => {
+    test('a file saved with Windows line endings is previewed like any other', async ({ adminPage: page }) => {
         await openRegisterPage(page, project.pid);
         await chooseCsv(page, `fname,lname,email\r\nWin,Dows,${uniqueEmail('csv.crlf')}\r\n`);
         await expect(previewDialog(page).locator('tbody tr td')).toHaveText(['Win', 'Dows', /csv\.crlf/, 'No']);

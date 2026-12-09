@@ -195,11 +195,6 @@ class CsvEnrollImportTest extends RedcapProTestCase
 
     public function testParticipantAlreadyEnrolledInTheProjectIsRejected()
     {
-        $this->markTestIncomplete(
-            'Module bug: CsvEnrollImport::contentsValid() (CsvEnrollImport.php:57-97) has no "already enrolled" check, unlike the '
-            . 'API ("Participant already enrolled in project: X"); the preview offers the row and confirming it fails with '
-            . 'result false and "Error enrolling participant via CSV".'
-        );
         $participant = $this->createParticipant();
         $this->enrollParticipant($participant['id'], $this->pid);
 
@@ -213,10 +208,6 @@ class CsvEnrollImportTest extends RedcapProTestCase
 
     public function testFileWithWindowsLineEndingsIsAccepted()
     {
-        $this->markTestIncomplete(
-            'Module bug: parseCsvString() passes "\r\n" as the separator of str_getcsv() (CsvEnrollImport.php:32-33), which '
-            . 'throws ValueError "Argument #2 ($separator) must be a single character" for every CRLF file.'
-        );
         $participant = $this->createParticipant();
 
         $import = $this->validate("username\r\n{$participant['username']}\r\n");
@@ -226,10 +217,6 @@ class CsvEnrollImportTest extends RedcapProTestCase
 
     public function testFileStartingWithAByteOrderMarkIsAccepted()
     {
-        $this->markTestIncomplete(
-            'Module bug: a UTF-8 byte order mark stays in the first header cell, so "username" is not found '
-            . '(CsvEnrollImport.php:44) and the file is rejected with "You must include either of these columns".'
-        );
         $participant = $this->createParticipant();
 
         $import = $this->validate("\u{FEFF}username\n{$participant['username']}");
@@ -302,12 +289,13 @@ class CsvEnrollImportTest extends RedcapProTestCase
         $this->assertSame($link['link_id'], (int) (new ProjectHelper($this->module))->getLinkId($participant['id'], $link['rcpro_project_id']));
     }
 
-    public function testImportOfAnAlreadyEnrolledParticipantReportsFailure()
+    public function testImportOfAParticipantEnrolledSinceTheValidationReportsFailure()
     {
         $participant = $this->createParticipant();
+        $import      = $this->validate("username\n{$participant['username']}");
         $this->enrollParticipant($participant['id'], $this->pid);
 
-        $this->assertFalse($this->validate("username\n{$participant['username']}")->import());
+        $this->assertFalse($import->import());
 
         $logs = $this->findLogs('Error enrolling participant via CSV', [ 'rcpro_username' ]);
         $this->assertCount(1, $logs);

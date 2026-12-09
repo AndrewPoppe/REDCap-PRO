@@ -11,6 +11,7 @@ require_once "src/classes/APIParticipantEnroll.php";
 require_once "src/classes/APIParticipantRegister.php";
 require_once "src/classes/Auth.php";
 require_once "src/classes/CsvEnrollImport.php";
+require_once "src/classes/CsvParser.php";
 require_once "src/classes/CsvRegisterImport.php";
 require_once "src/classes/DAG.php";
 require_once "src/classes/Instrument.php";
