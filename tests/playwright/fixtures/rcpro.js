@@ -387,13 +387,14 @@ async function moduleLogRows(staffPage, pid, search, message) {
 let ipCounter = 0;
 
 /**
- * A client IP address that no other browser context of this run uses.
+ * A client IP address that no other browser context of this run uses. It is in 198.18.0.0/15
+ * (RFC 2544, for tests), outside the networks REDCap trusts as proxies in the tests.
  */
 function uniqueClientIp() {
     ipCounter += 1;
-    const n = (Date.now() + process.pid * 7919 + ipCounter * 104729) % (254 * 254 * 254);
+    const n = (Date.now() + process.pid * 7919 + ipCounter * 104729) % (2 * 254 * 254);
     const octet = (/** @type {number} */ value) => (value % 254) + 1;
-    return `10.${octet(Math.floor(n / (254 * 254)))}.${octet(Math.floor(n / 254))}.${octet(n)}`;
+    return `198.${18 + Math.floor(n / (254 * 254))}.${octet(Math.floor(n / 254))}.${octet(n)}`;
 }
 
 /**
@@ -402,8 +403,9 @@ function uniqueClientIp() {
  *
  * REDCap-PRO counts failed logins per IP address and locks the address out. All tests
  * come from the same machine, so without separate addresses a lockout in one test would
- * block the logins of every later test. REDCap-PRO reads the address from the Client-IP
- * request header; the header is added to requests to REDCap only (sending it to the CDNs
+ * block the logins of every later test. The address is sent in the X-Forwarded-For header,
+ * which REDCap trusts from the test networks (see trustTestProxies in redcap.js); the header
+ * is added to requests to REDCap only (sending it to the CDNs
  * that the participant pages load Bootstrap and fonts from would make those requests fail).
  *
  * @param {import('@playwright/test').Browser} browser
@@ -418,7 +420,7 @@ async function newParticipantContext(browser, options = {}) {
     const origin = new URL(config.redcapUrl).origin;
     await context.route(
         (url) => url.origin === origin,
-        (route) => route.continue({ headers: { ...route.request().headers(), 'Client-IP': clientIp } })
+        (route) => route.continue({ headers: { ...route.request().headers(), 'X-Forwarded-For': clientIp } })
     );
     return Object.assign(context, { clientIp });
 }

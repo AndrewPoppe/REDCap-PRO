@@ -343,6 +343,40 @@ async function enableModuleSystemWide(page) {
 }
 
 /**
+ * The networks the tests reach REDCap from (Docker networks and this machine). REDCap trusts
+ * the X-Forwarded-For header only from these addresses, so each participant browser can give
+ * its own client address (see newParticipantContext in rcpro.js).
+ */
+const TEST_PROXIES = '10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1,::1';
+
+/**
+ * Turn on "Use X-Forwarded-For from trusted proxies" in the Control Center's Security &
+ * Authentication page, with the test networks as trusted proxies. REDCap-PRO counts failed
+ * logins per client address the way REDCap does (GHSA-266g-45ww-cgmq). The form is submitted
+ * as a whole, as an administrator would, because the page also saves fields left out of a post.
+ * Does nothing when it is already set.
+ * @param {import('@playwright/test').Page} page logged in as an administrator
+ */
+async function trustTestProxies(page) {
+    await page.goto(versionUrl('ControlCenter/security_settings.php'));
+    const use = page.locator('select#use_xforwardedfor_ip');
+    const proxies = page.locator('textarea#xforwardedfor_trusted_proxies');
+    await use.waitFor({ state: 'attached' });
+    if (await use.inputValue() === '1' && (await proxies.inputValue()).trim() === TEST_PROXIES) return;
+
+    await use.selectOption('1');
+    await proxies.fill(TEST_PROXIES);
+    await Promise.all([
+        page.waitForNavigation(),
+        page.locator('#form input[type="submit"]').click(),
+    ]);
+    await page.goto(versionUrl('ControlCenter/security_settings.php'));
+    if (await use.inputValue() !== '1' || (await proxies.inputValue()).trim() !== TEST_PROXIES) {
+        throw new Error('Could not set the X-Forwarded-For trusted proxies on the Security & Authentication page');
+    }
+}
+
+/**
  * Enable the module on a project in the project's External Modules > Manage page.
  * Does nothing when it is already enabled.
  * @param {import('@playwright/test').Page} page logged in as an administrator
@@ -457,6 +491,7 @@ module.exports = {
     getSuperToken,
     createApiToken,
     enableModuleSystemWide,
+    trustTestProxies,
     enableModuleOnProject,
     disableModuleOnProject,
     saveModuleSettings,
