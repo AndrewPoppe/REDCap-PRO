@@ -481,15 +481,7 @@ class REDCapPRO extends AbstractExternalModule
                         "response_id"          => $response_id,
                         "repeat_instance"      => $repeat_instance
                     ]);
-                    $ui->ShowParticipantHeader($this->tt("wrong_dag_title"));
-                    echo "<p style='text-align:center;'>" . $this->tt("wrong_dag_message1") . "<br>";
-                    $study_contact = $this->getContactPerson($this->tt("wrong_dag_subject"));
-                    echo $this->tt("not_enrolled_message2");
-                    if ( isset($study_contact["info"]) ) {
-                        echo "<br>" . $study_contact["info"];
-                    }
-                    echo "</p>";
-                    $ui->EndParticipantPage();
+                    $this->showWrongDagPage();
                     $this->exitAfterHook();
                     return;
                 }
@@ -597,6 +589,26 @@ class REDCapPRO extends AbstractExternalModule
         $ui->ShowParticipantHeader($this->tt("not_enrolled_title"));
         echo "<p style='text-align:center;'>" . $this->tt("not_enrolled_message1") . "<br>";
         $study_contact = $this->getContactPerson($this->tt("not_enrolled_subject"));
+        echo $this->tt("not_enrolled_message2");
+        if ( isset($study_contact["info"]) ) {
+            echo "<br>" . $study_contact["info"];
+        }
+        echo "</p>";
+        $ui->EndParticipantPage();
+    }
+
+    /**
+     * Shows the page that tells a logged-in participant that the survey is for a record in
+     * another Data Access Group
+     *
+     * @return void
+     */
+    public function showWrongDagPage() : void
+    {
+        $ui = new UI($this);
+        $ui->ShowParticipantHeader($this->tt("wrong_dag_title"));
+        echo "<p style='text-align:center;'>" . $this->tt("wrong_dag_message1") . "<br>";
+        $study_contact = $this->getContactPerson($this->tt("wrong_dag_subject"));
         echo $this->tt("not_enrolled_message2");
         if ( isset($study_contact["info"]) ) {
             echo "<br>" . $study_contact["info"];
