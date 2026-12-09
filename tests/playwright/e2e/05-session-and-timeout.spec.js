@@ -405,11 +405,9 @@ test.describe('REDCap user and participant sessions exclude each other', () => {
         await expect(surveyTab).toHaveURL(/page=src%2Flogin/);
     });
 
-    // Module bug: when the survey's session check sees the REDCap user session it sends the survey
-    // tab to src/logout.php (src/rcpro_base.js:54-55), and logout.php calls Auth::init()
-    // (src/logout.php:8), which destroys every REDCap user session in the browser (Auth.php:42-48).
-    // So the staff member who has just logged in is logged out again a second later.
-    test.fixme('the REDCap user who ended the participant session stays logged in to REDCap', async ({ participantPage, snap }) => {
+    // The survey's session check sends the survey tab to src/logout.php, which ends only the
+    // participant's session
+    test('the REDCap user who ended the participant session stays logged in to REDCap', async ({ participantPage, snap }) => {
         const surveyTab = participantPage;
         await openSurvey(surveyTab);
 

@@ -568,15 +568,35 @@ class REDCapPRO extends AbstractExternalModule
             // Participant is not logged into their account
             // Store cookie to return to survey
         } else {
-            $auth->set_survey_url(APP_PATH_SURVEY_FULL . "?s=$survey_hash");
+            $survey_url = $this->getSurveyReturnUrl($survey_hash);
+            $auth->set_survey_url($survey_url);
             $auth->set_redcap_project_id($project_id);
             $auth->set_data_access_group_id($group_id);
-            \Session::savecookie($this->APPTITLE . "_survey_url", APP_PATH_SURVEY_FULL . "?s=$survey_hash", 0, TRUE);
+            // Only the survey itself: the rest of the query string, such as pre-fill values, stays in the session
+            \Session::savecookie($this->APPTITLE . "_survey_url", APP_PATH_SURVEY_FULL . "?s=" . rawurlencode($survey_hash), 0, TRUE);
             $auth->set_survey_active_state(TRUE);
             header("location: " . $this->getUrl("src/login.php", true) . "&s=$survey_hash");
             $this->exitAfterHook();
             return;
         }
+    }
+
+    /**
+     * The survey URL a participant returns to after logging in
+     *
+     * It keeps the rest of the survey URL's query string, such as values that pre-fill the survey
+     * (issue #138). The path is always REDCap's survey page, so the URL cannot lead elsewhere.
+     *
+     * @param string $survey_hash The survey's hash
+     * @return string
+     */
+    public function getSurveyReturnUrl(string $survey_hash) : string
+    {
+        // The request's own query string: REDCap adds values such as pid to $_GET on survey pages
+        parse_str((string) ($_SERVER["QUERY_STRING"] ?? ""), $requested);
+        $query      = array_merge([ "s" => $survey_hash ], $requested);
+        $query["s"] = $survey_hash;
+        return APP_PATH_SURVEY_FULL . "?" . http_build_query($query, "", "&", PHP_QUERY_RFC3986);
     }
 
     /**
