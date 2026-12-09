@@ -66,6 +66,19 @@ class ProjectHelperTest extends RedcapProTestCase
         $this->assertNull($this->projects->getPidFromProjectId(self::UNKNOWN_ID));
     }
 
+    public function testEnsureProjectCreatesTheMissingEntryOnce()
+    {
+        // The module may be enabled in all projects at system level, without the project enable hook
+        $pid = $this->createRedcapProject();
+
+        $rcproProjectId = $this->projects->ensureProject($pid);
+
+        $this->assertIsInt($rcproProjectId);
+        $this->assertSame($rcproProjectId, $this->projects->ensureProject($pid));
+        $this->assertSame($rcproProjectId, (int) $this->projects->getProjectIdFromPID($pid));
+        $this->assertSame(1, $this->countProjectRows($pid));
+    }
+
     public function testPidAndProjectIdMapToEachOther()
     {
         $pidA = $this->createRedcapProject();

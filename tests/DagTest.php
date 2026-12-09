@@ -32,6 +32,29 @@ class DagTest extends RedcapProTestCase
         $this->assertSame('Site North', $this->dag->getDagName((string) $dagId));
     }
 
+    public static function apiDagValues() : array
+    {
+        return [
+            'empty'           => [ '', 0 ],
+            'missing'         => [ null, 0 ],
+            'spaces'          => [ '  ', 0 ],
+            'number'          => [ 12, 12 ],
+            'numeric string'  => [ ' 12 ', 12 ],
+            'name'            => [ 'Site A', null ],
+            'number and text' => [ '12abc', null ],
+            'decimal'         => [ '3.7', null ],
+            'zero'            => [ '0', null ],
+            'negative'        => [ '-4', null ],
+            'array'           => [ [ 12 ], null ],
+        ];
+    }
+
+    /** @dataProvider apiDagValues */
+    public function testApiDagIdsMustBeWholeNumbers($value, ?int $expected)
+    {
+        $this->assertSame($expected, DAG::parseDagId($value));
+    }
+
     public static function notADag() : array
     {
         return [

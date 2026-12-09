@@ -31,11 +31,18 @@ class APIParticipantRegister extends APIHandler
                 $this->userValid       = false;
             }
 
-            $dag = (int) trim((string) ($user['dag'] ?? ''));
+            $dag        = DAG::parseDagId($user['dag'] ?? '');
+            $dagIsValid = $dag !== null;
+            $dag        = $dag ?? 0;
 
             $enroll = trim(strtoupper((string) ($user['enroll'] ?? ''))) === 'Y';
             if ( $enroll ) {
-                $this->checkDag($dag);
+                if ( $dagIsValid ) {
+                    $this->checkDag($dag);
+                } else {
+                    $this->errorMessages[] = "Invalid DAG: " . (is_scalar($user['dag']) ? trim((string) $user['dag']) : gettype($user['dag']));
+                    $this->userValid       = false;
+                }
                 $this->checkEnrollment($email);
                 $this->checkActiveStatus($email);
             }
@@ -118,7 +125,7 @@ class APIParticipantRegister extends APIHandler
         }
         $rcpro_participant_id = $participantHelper->getParticipantIdFromEmail($email);
         $projectHelper        = new ProjectHelper($this->module);
-        $rcpro_project_id     = $projectHelper->getProjectIdFromPID($this->project->getProjectId());
+        $rcpro_project_id     = $projectHelper->ensureProject((int) $this->project->getProjectId());
         $enrolled             = $participantHelper->enrolledInProject($rcpro_participant_id, $rcpro_project_id);
         if ( $enrolled ) {
             $this->errorMessages[] = "Participant already enrolled in project: " . $email;

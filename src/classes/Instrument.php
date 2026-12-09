@@ -86,7 +86,7 @@ class Instrument
     {
         if ( isset($this->username) ) {
             $projectHelper     = new ProjectHelper($this->module);
-            $rcpro_project_id  = $projectHelper->getProjectIdFromPID($this->module->framework->getProjectId());
+            $rcpro_project_id  = $projectHelper->ensureProject((int) $this->module->framework->getProjectId());
             $participantHelper = new ParticipantHelper($this->module);
             $participants      = $participantHelper->getProjectParticipants($rcpro_project_id, $this->rcpro_dag);
             // Names and emails are stored HTML-escaped: the fields get them as text (issue #128).

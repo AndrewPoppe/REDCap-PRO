@@ -40,7 +40,7 @@ $participantHelper = new ParticipantHelper($module);
 // RCPRO Project ID
 $project_id       = (int) $module->framework->getProjectId();
 $projectHelper    = new ProjectHelper($module);
-$rcpro_project_id = $projectHelper->getProjectIdFromPID($project_id);
+$rcpro_project_id = $projectHelper->ensureProject($project_id);
 
 // DAGs
 $dagHelper          = new DAG($module);

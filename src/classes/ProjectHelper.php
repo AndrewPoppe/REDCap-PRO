@@ -32,6 +32,25 @@ class ProjectHelper
     }
 
     /**
+     * The REDCapPRO project ID of a REDCap project, creating the project entry if there is none
+     *
+     * The entry is created when the module is enabled in a project, but that hook does not run
+     * when the module is enabled in all projects at system level. Pages and the API of such a
+     * project would otherwise get no ID (null) and fail.
+     *
+     * @param int $pid REDCap project ID
+     * @return int|null REDCapPRO project ID, or null if the entry could not be created
+     */
+    public function ensureProject(int $pid) : ?int
+    {
+        if ( !$this->checkProject($pid) ) {
+            $this->addProject($pid);
+        }
+        $rcpro_project_id = $this->getProjectIdFromPID($pid);
+        return $rcpro_project_id === null ? null : (int) $rcpro_project_id;
+    }
+
+    /**
      * Determine whether project exists in Project Table
      * 
      * Optionally additionally tests whether the project is currently active.
@@ -128,10 +147,7 @@ class ProjectHelper
     public function enrollParticipant(int $rcpro_participant_id, int $pid, ?int $dag, ?string $rcpro_username)
     {
         // If project does not exist, create it.
-        if ( !$this->checkProject($pid) ) {
-            $this->addProject($pid);
-        }
-        $rcpro_project_id = $this->getProjectIdFromPID($pid);
+        $rcpro_project_id = $this->ensureProject($pid);
 
         // Check that user is not already enrolled in this project
         if ( $this->participantEnrolled($rcpro_participant_id, $rcpro_project_id) ) {
