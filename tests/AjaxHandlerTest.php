@@ -228,8 +228,9 @@ class AjaxHandlerTest extends RedcapProTestCase
     {
         \ExternalModules\ExternalModules::setSuperUser(true);
         $this->storeSettingInDatabase('enabled', 'true', $this->pid);
-        $this->assignRole('rcpro_unit_m', 3, $this->pid);
-        $this->assignRole('rcpro_unit_u', 2, $this->pid);
+        // getProjectsCC() reads the roles from the settings table
+        $this->storeSettingInDatabase('managers', [ '', 'rcpro_unit_m' ], $this->pid);
+        $this->storeSettingInDatabase('users', [ '', 'rcpro_unit_u' ], $this->pid);
         $participant = $this->createParticipant();
         $link        = $this->enrollParticipant($participant['id'], $this->pid);
 
@@ -243,6 +244,34 @@ class AjaxHandlerTest extends RedcapProTestCase
         $this->assertSame(1, $project['participant_count']);
         $this->assertSame(2, $project['staff_count']);
         $this->assertStringContainsString("pid={$this->pid}", $project['project_rcpro_manage']);
+    }
+
+    public function testProjectCountsAreKeptApartForEachProject()
+    {
+        // The table is built with one query per kind of count for all projects
+        \ExternalModules\ExternalModules::setSuperUser(true);
+        $other = $this->createRedcapProject();
+        $this->storeSettingInDatabase('enabled', 'true', $this->pid);
+        $this->storeSettingInDatabase('enabled', 'true', $other);
+        $this->storeSettingInDatabase('managers', [ '', 'rcpro_unit_m' ], $this->pid);
+        $this->storeSettingInDatabase('managers', [ '', 'rcpro_unit_m' ], $other);
+        $this->storeSettingInDatabase('users', [ 'rcpro_unit_u' ], $other);
+        $this->storeSettingInDatabase('monitors', [ 'rcpro_unit_x' ], $other);
+        $first  = $this->createParticipant();
+        $second = $this->createParticipant();
+        $this->enrollParticipant($first['id'], $this->pid);
+        $this->enrollParticipant($second['id'], $this->pid);
+        $otherLink = $this->enrollParticipant($first['id'], $other);
+
+        $projects = array_column($this->controlCenterAjax('getProjectsCC'), null, 'project_id');
+
+        $this->assertSame(2, $projects[$this->pid]['participant_count']);
+        $this->assertSame(1, $projects[$this->pid]['staff_count']);
+        $this->assertSame(0, $projects[$this->pid]['record_count']);
+        $this->assertSame(1, $projects[$other]['participant_count']);
+        $this->assertSame(3, $projects[$other]['staff_count']);
+        $this->assertEquals($otherLink['rcpro_project_id'], $projects[$other]['rcpro_project_id']);
+        $this->assertStringContainsString("pid={$other}", $projects[$other]['project_rcpro_home']);
     }
 
     public function testAdminSeesStaffOfEveryProjectWithTheModuleEnabled()
