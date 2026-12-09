@@ -359,19 +359,24 @@ test.describe('a login is refused', () => {
         await snap(adminPage, 'module log');
     });
 
-    test('when the participant has not created a password yet, without counting as a failed attempt', async ({ participantPage: page, adminPage, snap }) => {
+    // GHSA-xqm3-cmr7-jpp9: the answer does not show whether the account exists
+    test('when the participant has not created a password yet, with the answer an unknown account gets', async ({ participantPage: page, adminPage, snap }) => {
         const participant = await registerParticipant(adminPage, project.pid, { enroll: true });
         await page.goto(project.surveyUrl);
 
-        // More attempts than it takes to be locked out
-        for (let attempt = 1; attempt <= 4; attempt++) {
-            await attemptLogin(page, participant.username, 'Wr0ng!Passw0rd');
-            await expectLoginError(page, 'Error: you have not set up your password. Please speak with your study coordinator.');
-        }
+        await attemptLogin(page, participant.username, 'Wr0ng!Passw0rd');
+        await expectLoginError(page, invalidLogin(2));
         await snap(page, 'no password yet');
+        await attemptLogin(page, participant.email, 'Wr0ng!Passw0rd');
+        await expectLoginError(page, invalidLogin(1));
+        await attemptLogin(page, `nobody-${unique()}@example.org`, 'Wr0ng!Passw0rd');
+        await expectLoginError(page, invalidLoginLockedFor(300));
 
-        await attemptLogin(page, regular.username, /** @type {string} */ (regular.password));
-        await expect(page).toHaveURL(project.surveyUrl);
+        await expectLoginEvents(adminPage, clientIp(page), [
+            { message: 'No password hash stored.', username: participant.username },
+            { message: 'Login Attempted - Username/Email does not exist' },
+            { message: 'Locked out IP address' },
+        ]);
     });
 
     test('but a successful login gives the participant all attempts back', async ({ participantPage: page, adminPage, snap }) => {
@@ -395,7 +400,7 @@ test.describe('a login is refused', () => {
 });
 
 test.describe('lockouts', () => {
-    test('a locked-out username is refused from every IP address, while others can still log in from there', async ({ participantPage: page, newParticipantPage, adminPage, snap }) => {
+    test('a locked-out username is refused from every IP address with the answer an unknown account gets, while others can still log in from there', async ({ participantPage: page, newParticipantPage, adminPage, snap }) => {
         const participant = await createParticipant(adminPage, project.pid);
         await page.goto(project.surveyUrl);
         for (let attempt = 1; attempt <= 3; attempt++) {
@@ -406,7 +411,8 @@ test.describe('lockouts', () => {
         const elsewhere = await newParticipantPage();
         await elsewhere.goto(project.surveyUrl);
         await attemptLogin(elsewhere, participant.username, /** @type {string} */ (participant.password));
-        await expectLoginError(elsewhere, LOCKED_OUT);
+        await expectLoginError(elsewhere, invalidLogin(2));
+        await expect(elsewhere).toHaveURL(/page=src%2Flogin/);
         await snap(elsewhere, 'username locked from another address');
 
         // The address the locked-out participant just tried from is not locked itself
@@ -473,7 +479,8 @@ test.describe('lockouts', () => {
         await expectLoginEvents(adminPage, clientIp(page), [{ message: 'Locked out IP address' }]);
     });
 
-    test('failed attempts from the IP address and for the username are not added up: the higher count decides', async ({ participantPage: page, newParticipantPage, adminPage, snap }) => {
+    // GHSA-xqm3-cmr7-jpp9: the attempts left are those of the address, whether or not the account exists
+    test('the attempts left shown are those of the IP address, whoever the username belongs to', async ({ participantPage: page, newParticipantPage, adminPage, snap }) => {
         const participant = await createParticipant(adminPage, project.pid);
         await page.goto(project.surveyUrl);
         await attemptLogin(page, `nobody-${unique()}`, 'Wr0ng!Passw0rd');
@@ -487,6 +494,8 @@ test.describe('lockouts', () => {
         const elsewhere = await newParticipantPage();
         await elsewhere.goto(project.surveyUrl);
         await attemptLogin(elsewhere, participant.username, 'Wr0ng!Passw0rd');
+        await expectLoginError(elsewhere, invalidLogin(2));
+        await attemptLogin(elsewhere, `nobody-${unique()}`, 'Wr0ng!Passw0rd');
         await expectLoginError(elsewhere, invalidLogin(1));
         await snap(elsewhere, 'second failure of the username');
     });

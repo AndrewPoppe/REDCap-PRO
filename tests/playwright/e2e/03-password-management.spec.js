@@ -225,7 +225,7 @@ test.describe('Create password', () => {
             await snap(participantPage, 'both fields required');
         });
 
-        test('a password that breaks any rule is rejected with the full list of rules', async ({ participantPage, newParticipantPage, snap }) => {
+        test('a password that breaks any rule is rejected with the full list of rules', async ({ participantPage, newParticipantPage, adminPage, snap }) => {
             for (const { fault, password } of WEAK_PASSWORDS) {
                 await test.step(`a password with ${fault}`, async () => {
                     await submitPasswords(participantPage, password);
@@ -241,7 +241,8 @@ test.describe('Create password', () => {
             const loginPage = await newParticipantPage();
             await loginPage.goto(project.surveyUrl);
             await submitLogin(loginPage, participant.username, WEAK_PASSWORDS[0].password);
-            await expect(loginPage.locator('.alert-danger')).toContainText('Error: you have not set up your password. Please speak with your study coordinator.');
+            await expect(loginPage.locator('.alert-danger')).toContainText('Invalid username or password.');
+            await expect((await moduleLogRows(adminPage, project.pid, participant.username, 'No password hash stored.')).first()).toBeVisible();
             await snap(loginPage, 'no password was stored');
         });
 
