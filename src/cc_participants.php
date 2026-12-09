@@ -267,7 +267,12 @@ $participants = $participantHelper->getAllParticipants();
 
         RCPRO_module.toggleActiveStatus = function (rcpro_participant_id, activeStatus, fname, lname) {
             Swal.fire({
-                titleText: RCPRO_module.tt("cc_participants_toggle_active_status", [activeStatus ? "deactivate" : "reactivate", decodeEntities(fname), decodeEntities(lname)]),
+                // The action word is translated, and lower case inside the sentence (issue #153)
+                titleText: RCPRO_module.tt("cc_participants_confirm", [
+                    RCPRO_module.tt(activeStatus ? "cc_participants_deactivate" : "cc_participants_reactivate").toLocaleLowerCase(),
+                    decodeEntities(fname),
+                    decodeEntities(lname)
+                ]),
                 confirmButtonText: RCPRO_module.tt(activeStatus ? "cc_participants_deactivate" : "cc_participants_reactivate"),
                 icon: "warning",
                 iconColor: "<?= $module::$COLORS["primary"] ?>",

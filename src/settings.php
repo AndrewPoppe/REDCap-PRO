@@ -706,7 +706,9 @@ $module->tt_transferToJavascriptModuleObject();
                     continue;
                 } else if (regex.param.test(lines[i])) {
                     const match = lines[i].match(regex.param);
-                    value[match[1]] = match[2];
+                    // Values are quoted in the module's own .ini files (issue #151)
+                    const quoted = match[2].match(/^"(.*)"$/);
+                    value[match[1]] = quoted ? quoted[1] : match[2];
                 } 
             }
             return value;
@@ -795,7 +797,13 @@ $module->tt_transferToJavascriptModuleObject();
                             return;
                         }
                         const file = fileInput.files[0];
-                        return new Promise((resolve, reject) => {
+                        return new Promise((resolve) => {
+                            // A rejected preConfirm leaves the dialog without a message and with its
+                            // buttons disabled: show the message and keep the dialog open (issue #152)
+                            const refuse = (message) => {
+                                Swal.showValidationMessage(message);
+                                resolve(false);
+                            };
                             const reader = new FileReader();
                             reader.onload = function(event) {
                                 try {
@@ -808,15 +816,15 @@ $module->tt_transferToJavascriptModuleObject();
                                         const languageData = JSON.parse(jsonString);
                                         resolve(languageData);
                                     } else {
-                                        reject("<?= $module->tt("project_settings_language_upload_error2") ?>");
+                                        refuse("<?= $module->tt("project_settings_language_upload_error2") ?>");
                                         return;
                                     }
                                 } catch (e) {
-                                    reject("<?= $module->tt("project_settings_language_upload_error3") ?> " + e.message);
+                                    refuse("<?= $module->tt("project_settings_language_upload_error3") ?> " + e.message);
                                 }
                             };
                             reader.onerror = function() {
-                                reject("<?= $module->tt("project_settings_language_upload_error4") ?>");
+                                refuse("<?= $module->tt("project_settings_language_upload_error4") ?>");
                             };
                             reader.readAsText(file);
                         });
@@ -862,6 +870,8 @@ $module->tt_transferToJavascriptModuleObject();
              * @param {AddLanguageOptions} options 
              */
             window.rcpro_module.openAddLanguageModal = function(options) {
+                // Translations and the language code are data: escape them for the HTML below (issue #151)
+                const escapeAttribute = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
                 const allStringSections = Object.keys(options.EnglishStrings);
                 const majorSections = new Set(allStringSections.map(key => key.split(' - ')[0]).filter(section => section !== "Control Center Pages"));
@@ -890,7 +900,7 @@ $module->tt_transferToJavascriptModuleObject();
                             <div class="mt-3">
                                 <div class="mb-3">
                                     <label for="new-language-code" class="form-label"><h4><?= $module->tt("project_settings_language_code") ?></h4></label>
-                                    <input type="text" class="form-control" id="new-language-code" placeholder="<?= $module->tt("project_settings_language_code_placeholder") ?>" value="${options.languageCode ?? ""}" ${!options.createNew ? "disabled" : ""}>
+                                    <input type="text" class="form-control" id="new-language-code" placeholder="<?= $module->tt("project_settings_language_code_placeholder") ?>" value="${escapeAttribute(options.languageCode)}" ${!options.createNew ? "disabled" : ""}>
                                 </div>                  
                                 <div class="mb-3">
                                     <label for="language-direction-select" class="form-label"><h4><?= $module->tt("project_settings_language_direction") ?></h4></label>
@@ -921,7 +931,7 @@ $module->tt_transferToJavascriptModuleObject();
                             <div class="translation-entry">
                                 <label for="${langKey}" class="form-label mt-3 text-danger">${langKey}</label>
                                 <div class="form-inline"><span><strong><?= $module->tt("project_settings_language_default_text") ?></strong></span>&nbsp;<span style="user-select: all;">${langValue}</span></div>
-                                <input type="text" class="form-control mb-2" id="${langKey}" name="${langKey}" value="${options?.strings?.[langKey] || ""}">
+                                <input type="text" class="form-control mb-2" id="${langKey}" name="${langKey}" value="${escapeAttribute(options?.strings?.[langKey])}">
                             </div>`;
                         }
                         modalBody += `</div></div>`;

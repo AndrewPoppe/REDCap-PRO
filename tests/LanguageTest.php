@@ -188,13 +188,6 @@ class LanguageTest extends RedcapProTestCase
 
     public function testSelectingAnUnknownLanguageKeepsTheCurrentStrings()
     {
-        $this->markTestIncomplete(
-            'Module bug: selectLanguage() with an unknown or inactive code should log the problem and keep the current '
-            . 'strings, but throws Error: Class "REDCapProException" not found, because it uses \REDCapProException '
-            . 'instead of the namespaced class (src/classes/Language.php:248). selectSystemLanguage() and '
-            . 'selectProjectLanguage() only catch \Exception, so the Error reaches the page.'
-        );
-
         $language = new Language($this->module);
         $language->selectLanguage('English');
 
@@ -510,6 +503,34 @@ class LanguageTest extends RedcapProTestCase
         $this->assertArrayNotHasKey('Pirate', $this->storedProjectLanguages($language));
         $this->assertSame([], $language->getLanguageStrings('Pirate'));
         $this->assertSame(self::BUILT_IN, array_keys($language->getLanguages(false)));
+    }
+
+    public function testDeletingTheDefaultLanguageClearsTheProjectDefault()
+    {
+        // Issue #122: the default used to keep pointing to the deleted language
+        $language = $this->projectLanguage();
+        $pid      = (int) $_GET['pid'];
+        $language->setLanguageStrings('Pirate', [ 'login_title' => 'Ahoy, log in' ], 'ltr');
+        $language->setLanguageActiveStatus('Pirate', true);
+        $this->module->setProjectSetting('reserved-language-project', 'Pirate', $pid);
+
+        $language->deleteLanguage('Pirate');
+
+        $this->assertNull($this->module->getProjectSetting('reserved-language-project', $pid));
+        $this->assertSame('English', $language->getDefaultProjectLanguage($pid));
+    }
+
+    public function testDeletingAnotherLanguageKeepsTheProjectDefault()
+    {
+        $language = $this->projectLanguage();
+        $pid      = (int) $_GET['pid'];
+        $language->setLanguageStrings('Pirate', [ 'login_title' => 'Ahoy, log in' ], 'ltr');
+        $language->setLanguageActiveStatus('Deutsch', true);
+        $this->module->setProjectSetting('reserved-language-project', 'Deutsch', $pid);
+
+        $language->deleteLanguage('Pirate');
+
+        $this->assertSame('Deutsch', $this->module->getProjectSetting('reserved-language-project', $pid));
     }
 
     public function testBuiltInLanguageCannotBeDeleted()

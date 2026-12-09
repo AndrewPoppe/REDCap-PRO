@@ -245,7 +245,7 @@ class Language {
         $languages = $this->getLanguages($projectActiveOnly);
         if ( !array_key_exists($lang_code, $languages) ) {
             // $lang_code = $this->getDefaultSystemLanguage();
-            $this->module->logError("Language code not found or not active: " . $lang_code, new \REDCapProException($this->module));
+            $this->module->logError("Language code not found or not active: " . $lang_code, new REDCapProException($lang_code));
             return;
         }
         $lang_strings = $this->getLanguageStrings($lang_code);
@@ -447,6 +447,10 @@ class Language {
         }
         unset($languages[$lang_code]);
         $this->module->framework->setProjectSetting('languages', json_encode($languages), $this->project_id);
+        // The project's default language should not point to a language that no longer exists (issue #122)
+        if ( $this->module->framework->getProjectSetting('reserved-language-project', $this->project_id) === $lang_code ) {
+            $this->module->framework->removeProjectSetting('reserved-language-project', $this->project_id);
+        }
         $languageStringsSettingName = self::LANGUAGE_PREFIX . $lang_code;
         $this->module->framework->setProjectSetting($languageStringsSettingName, null, $this->project_id);
     }

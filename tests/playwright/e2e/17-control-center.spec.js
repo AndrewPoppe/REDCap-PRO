@@ -534,11 +534,8 @@ test.describe('Participants page', () => {
             await expect(logs).toHaveCount(2);
         });
 
-        // Module bug: src/cc_participants.php:257
-        // Expected: the confirmation asks "Are you sure you want to deactivate Fay ...?" (cc_participants_confirm).
-        // Actual: the title is empty, because cc_participants.php:257 asks for the language key
-        // cc_participants_toggle_active_status, which no lang/*.ini file defines.
-        test.fixme('the confirmation dialog asks whether to deactivate the participant by name', async ({ adminPage }) => {
+        // Issue #153: the dialog used to ask for a language key that no file defines
+        test('the confirmation dialog asks whether to deactivate the participant by name', async ({ adminPage }) => {
             const participant = await registerParticipant(adminPage, project.pid, { firstName: 'Fay' });
             const row = await participantRow(adminPage, participant.email);
             await row.locator('a[title="Deactivate Participant"]').click();
