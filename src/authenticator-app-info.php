@@ -30,7 +30,18 @@ $language->handleLanguageChangeRequest();
 
 $ui->ShowParticipantHeader($module->tt("mfa_info_page_title"));
 
-if ( !$verified_participant ) { ?>
+if ( $verified_participant ) {
+    // They have a valid token, which was emailed to them: that counts as the email code.
+    $auth->set_login_values($verified_participant);
+    $auth->set_mfa_verified(Auth::MFA_METHOD_EMAIL);
+
+    // Only a confirmed authenticator app is shown here again (e.g. for a new device). A new one is
+    // set up on the 2-Step Login page (GHSA-7w53-j8g4-595v).
+    $rcpro_participant_id = (int) $verified_participant["rcpro_participant_id"];
+    $mfa_secret           = $participantHelper->getConfirmedMfaSecret($rcpro_participant_id);
+}
+
+if ( !$verified_participant || empty($mfa_secret) ) { ?>
     <div class='red' style="text-align: center;">
         <?= $module->tt("mfa_info_page_err1") ?>
     </div>
@@ -39,17 +50,7 @@ if ( !$verified_participant ) { ?>
     exit;
 }
 
-// They have a valid token. Set their Login and MFA verification status to true.
-$auth->set_login_values($verified_participant);
-$auth->set_mfa_verification_status(true);
-
-$rcpro_participant_id = $verified_participant["rcpro_participant_id"];
-$rcpro_username       = $participantHelper->getUserName($rcpro_participant_id);
-$mfa_secret           = $participantHelper->getMfaSecret($rcpro_participant_id);
-if ( empty($mfa_secret) ) {
-    $mfa_secret = $auth->create_totp_mfa_secret();
-    $participantHelper->storeMfaSecret($rcpro_participant_id, $mfa_secret);
-}
+$rcpro_username = $participantHelper->getUserName($rcpro_participant_id);
 $otpauth = $auth->create_totp_mfa_otpauth($rcpro_username, $mfa_secret);
 $url     = $auth->get_totp_mfa_qr_url($otpauth, $module);
 

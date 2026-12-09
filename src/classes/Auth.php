@@ -9,6 +9,9 @@ use Exception;
  */
 class Auth
 {
+    // Second factor (MFA) methods
+    const MFA_METHOD_EMAIL             = "email";
+    const MFA_METHOD_AUTHENTICATOR_APP = "authenticator-app";
 
     public $APPTITLE;
     public $SESSION_NAME = "REDCapPRO_SESSID";
@@ -287,11 +290,17 @@ class Auth
 
     public function set_login_values($participant)
     {
+        // Second factors passed for another participant do not count for this one
+        $participant_id = $participant["log_id"] ?? $participant["rcpro_participant_id"];
+        if ( (int) $participant_id !== (int) ($_SESSION[$this->APPTITLE . "_participant_id"] ?? 0) ) {
+            $this->clear_mfa_verification();
+            $this->clear_email_mfa_code();
+        }
 
         $this->set_survey_username($participant["rcpro_username"]);
         $this->set_survey_record();
         $_SESSION["username"]                          = $participant["rcpro_username"];
-        $_SESSION[$this->APPTITLE . "_participant_id"] = $participant["log_id"] ?? $participant["rcpro_participant_id"];
+        $_SESSION[$this->APPTITLE . "_participant_id"] = $participant_id;
         $_SESSION[$this->APPTITLE . "_username"]       = $participant["rcpro_username"];
         $_SESSION[$this->APPTITLE . "_email"]          = $participant["email"];
         $_SESSION[$this->APPTITLE . "_fname"]          = $participant["fname"];
@@ -344,14 +353,70 @@ class Auth
 
     // --- General MFA --- \\
 
-    public function is_mfa_verified()
+    /**
+     * Records that this session has passed the second factor with the given method
+     *
+     * The methods are kept rather than a single flag, so that each project's MFA settings can be
+     * checked against them (see is_mfa_verified_for_project(), GHSA-7w53-j8g4-595v).
+     *
+     * @param string $method One of the MFA_METHOD_* constants
+     * @return void
+     * @throws REDCapProException for an unknown method
+     */
+    public function set_mfa_verified(string $method)
     {
-        return $_SESSION[$this->APPTITLE . "_mfa_code_verified"];
+        if ( !in_array($method, [ self::MFA_METHOD_EMAIL, self::MFA_METHOD_AUTHENTICATOR_APP ], true) ) {
+            throw new REDCapProException("Invalid MFA method");
+        }
+        $methods          = $this->get_mfa_verified_methods($_SESSION);
+        $methods[$method] = true;
+
+        $_SESSION[$this->APPTITLE . "_mfa_verified_methods"] = $methods;
     }
 
-    public function set_mfa_verification_status(bool $status)
+    public function clear_mfa_verification()
     {
-        $_SESSION[$this->APPTITLE . "_mfa_code_verified"] = $status;
+        unset($_SESSION[$this->APPTITLE . "_mfa_verified_methods"]);
+    }
+
+    /**
+     * Whether this session (or the given session values) has passed the second factor with the given method
+     *
+     * @param string $method One of the MFA_METHOD_* constants
+     * @param array|null $session Values of a REDCapPRO session, if not this request's session
+     * @return bool
+     */
+    public function is_mfa_method_verified(string $method, ?array $session = null) : bool
+    {
+        return ($this->get_mfa_verified_methods($session ?? $_SESSION ?? [])[$method] ?? null) === true;
+    }
+
+    /**
+     * Whether this session (or the given session values) has passed a second factor that the project accepts
+     *
+     * Every project with MFA accepts the email code; a code from an authenticator app counts only in
+     * projects that allow authenticator apps. The project's settings are read on every check, so a
+     * second factor passed in one project does not open another project with stricter settings
+     * (GHSA-7w53-j8g4-595v).
+     *
+     * @param int $project_id REDCap project ID
+     * @param ProjectSettings $settings
+     * @param array|null $session Values of a REDCapPRO session, if not this request's session
+     * @return bool
+     */
+    public function is_mfa_verified_for_project(int $project_id, ProjectSettings $settings, ?array $session = null) : bool
+    {
+        if ( $this->is_mfa_method_verified(self::MFA_METHOD_EMAIL, $session) ) {
+            return true;
+        }
+        return $this->is_mfa_method_verified(self::MFA_METHOD_AUTHENTICATOR_APP, $session)
+            && $settings->mfaAuthenticatorAppEnabled($project_id);
+    }
+
+    private function get_mfa_verified_methods(array $session) : array
+    {
+        $methods = $session[$this->APPTITLE . "_mfa_verified_methods"] ?? [];
+        return is_array($methods) ? $methods : [];
     }
 
 
@@ -390,26 +455,12 @@ class Auth
         }
         $success = $codeMatches && !$codeExpired;
         if ( $success ) {
-            $_SESSION[$this->APPTITLE . "_mfa_code_verified"] = true;
+            $this->set_mfa_verified(self::MFA_METHOD_EMAIL);
         }
         return $success;
     }
 
     // --- TOTP Authenticator MFA --- \\
-
-    /**
-     * Marks that mfa.php just created this participant's authenticator app secret,
-     * which is the only time the secret may be shown on screen.
-     */
-    public function set_authenticator_app_setup_pending(bool $pending)
-    {
-        $_SESSION[$this->APPTITLE . "_authenticator_app_setup_pending"] = $pending;
-    }
-
-    public function is_authenticator_app_setup_pending() : bool
-    {
-        return ($_SESSION[$this->APPTITLE . "_authenticator_app_setup_pending"] ?? false) === true;
-    }
 
     public function get_totp_mfa_qr_url(string $otpauth, REDCapPRO $module)
     {

@@ -108,11 +108,31 @@ class SurveySubmissionGuardTest extends RedcapProTestCase
     {
         $this->turnOnMfa();
         $this->assertNull($this->guard->getParticipantFromSession($this->session()), 'password only');
-        $this->assertNull($this->guard->getParticipantFromSession($this->session([ 'REDCapPRO_mfa_code_verified' => false ])), 'code not yet entered');
+        $this->assertNull($this->guard->getParticipantFromSession($this->session([ 'REDCapPRO_mfa_verified_methods' => [] ])), 'code not yet entered');
         $this->assertSame(
             $this->participant['username'],
-            $this->guard->getParticipantFromSession($this->session([ 'REDCapPRO_mfa_code_verified' => true ]))
+            $this->guard->getParticipantFromSession($this->session([ 'REDCapPRO_mfa_verified_methods' => [ 'email' => true ] ]))
         );
+    }
+
+    public function testSessionFlagFromBeforeMfaMethodsWereRecordedDoesNotCount()
+    {
+        $this->turnOnMfa();
+        $this->assertNull($this->guard->getParticipantFromSession($this->session([ 'REDCapPRO_mfa_code_verified' => true ])));
+    }
+
+    public function testAuthenticatorAppCodeCountsOnlyWhereTheProjectAllowsAuthenticatorApps()
+    {
+        // GHSA-7w53-j8g4-595v: a code from an app must not open a project that asks for the email code
+        $this->turnOnMfa();
+        $session = $this->session([ 'REDCapPRO_mfa_verified_methods' => [ 'authenticator-app' => true ] ]);
+        $this->assertSame(SurveySubmissionGuard::MFA_PENDING, $this->status($session), 'email-only project');
+
+        $this->module->setSystemSetting('mfa-authenticator-app-system', true);
+        $this->assertSame(SurveySubmissionGuard::MFA_PENDING, $this->status($session), 'not allowed in the project');
+
+        $this->module->setProjectSetting('mfa-authenticator-app', true, $this->pid);
+        $this->assertSame(SurveySubmissionGuard::ALLOWED, $this->status($session));
     }
 
     public function testMfaIsNotNeededWhenOnlyTheProjectSettingIsOn()

@@ -10,6 +10,10 @@ class ParticipantHelper
     const TOKEN_EXPIRED             = "expired";
     const TOKEN_ALREADY_USED        = "already used";
 
+    // Statuses of an authenticator app secret (see getMfaSecretState())
+    const MFA_SECRET_PENDING   = "pending";
+    const MFA_SECRET_CONFIRMED = "confirmed";
+
     public REDCapPRO $module;
 
     function __construct(REDCapPRO $module)
@@ -983,25 +987,177 @@ class ParticipantHelper
     }
 
     /**
-     * Store MFA secret for given participant
-     * 
+     * Gets the participant's authenticator app secret and its status (GHSA-7w53-j8g4-595v)
+     *
+     * A secret is "pending" from when it is created for setup until the participant enters a code
+     * from it in a session that has passed the email code; it is "confirmed" from then on. Only a
+     * confirmed secret is an authenticator app the participant can log in with.
+     *
+     * Secrets stored before there were statuses have none. A participant whose preferred method is
+     * the authenticator app has logged in with a code from theirs, so such a secret is kept and
+     * marked confirmed here. Any other such secret has no status and counts as not set up.
+     *
      * @param int $rcpro_participant_id
-     * @param string $secret
-     * 
-     * @return bool|NULL success/failure/null
+     *
+     * @return array{secret: ?string, status: ?string}
      */
-    public function storeMfaSecret(int $rcpro_participant_id, string $secret)
+    public function getMfaSecretState(int $rcpro_participant_id) : array
     {
-        $SQL = "INSERT INTO redcap_external_modules_log_parameters (log_id, name, value) VALUES (?, 'mfa_secret', ?);";
         try {
-            $res = $this->module->framework->query($SQL, [ $rcpro_participant_id, $secret ]);
+            return $this->readMfaSecretState($rcpro_participant_id);
+        } catch ( \Exception $e ) {
+            $this->module->logError("Error fetching MFA secret", $e);
+            return [ "secret" => null, "status" => null ];
+        }
+    }
+
+    /**
+     * getMfaSecretState(), but a failed read throws instead of counting as no secret
+     *
+     * @param int $rcpro_participant_id
+     *
+     * @return array{secret: ?string, status: ?string}
+     * @throws \Exception if the secret could not be read
+     */
+    private function readMfaSecretState(int $rcpro_participant_id) : array
+    {
+        $state = [ "secret" => null, "status" => null ];
+        $SQL   = "SELECT mfa_secret, mfa_secret_status, mfa_method_preference WHERE log_id = ? AND (project_id IS NULL OR project_id IS NOT NULL)";
+        $row   = $this->module->queryLogs($SQL, [ $rcpro_participant_id ])->fetch_assoc();
+        if ( empty($row["mfa_secret"]) ) {
+            return $state;
+        }
+        $state["secret"] = $row["mfa_secret"];
+        $status          = $row["mfa_secret_status"] ?? null;
+        if ( $status === null && $row["mfa_method_preference"] === "authenticator-app" ) {
+            $status = self::MFA_SECRET_CONFIRMED;
+            try {
+                $this->module->framework->query(
+                    "INSERT IGNORE INTO redcap_external_modules_log_parameters (log_id, name, value) VALUES (?, 'mfa_secret_status', ?)",
+                    [ $rcpro_participant_id, self::MFA_SECRET_CONFIRMED ]
+                );
+            } catch ( \Exception $e ) {
+                // Still confirmed for this request; marking it is tried again on the next read
+                $this->module->logError("Error marking MFA secret confirmed", $e);
+            }
+        }
+        if ( in_array($status, [ self::MFA_SECRET_PENDING, self::MFA_SECRET_CONFIRMED ], true) ) {
+            $state["status"] = $status;
+        }
+        return $state;
+    }
+
+    /**
+     * Gets the participant's authenticator app secret, if it is confirmed (see getMfaSecretState())
+     *
+     * @param int $rcpro_participant_id
+     *
+     * @return string|null
+     */
+    public function getConfirmedMfaSecret(int $rcpro_participant_id) : ?string
+    {
+        $state = $this->getMfaSecretState($rcpro_participant_id);
+        return $state["status"] === self::MFA_SECRET_CONFIRMED ? $state["secret"] : null;
+    }
+
+    /**
+     * Gets the participant's authenticator app secret, if it is being set up (see getMfaSecretState())
+     *
+     * @param int $rcpro_participant_id
+     *
+     * @return string|null
+     */
+    public function getPendingMfaSecret(int $rcpro_participant_id) : ?string
+    {
+        $state = $this->getMfaSecretState($rcpro_participant_id);
+        return $state["status"] === self::MFA_SECRET_PENDING ? $state["secret"] : null;
+    }
+
+    /**
+     * Gets the secret with which the participant sets up an authenticator app
+     *
+     * Only call this for a session that has passed the email code (GHSA-7w53-j8g4-595v). A secret
+     * already being set up is used again. Any other secret that is not confirmed is replaced by a
+     * new one, since it may not have been set up by the participant.
+     *
+     * @param int $rcpro_participant_id
+     *
+     * @return string|null The pending secret, or null if the participant has a confirmed secret or it could not be stored
+     */
+    public function getMfaSecretForSetup(int $rcpro_participant_id) : ?string
+    {
+        // Concurrent requests take turns, so that they all show the secret that is stored
+        $lock = "redcap_pro_mfa_" . $rcpro_participant_id;
+        try {
+            if ( (int) $this->module->framework->query("SELECT GET_LOCK(?, 10)", [ $lock ])->fetch_row()[0] !== 1 ) {
+                return null;
+            }
+        } catch ( \Exception $e ) {
+            $this->module->logError("Error storing MFA secret", $e);
+            return null;
+        }
+        try {
+            // A secret that could not be read must not be replaced
+            $state = $this->readMfaSecretState($rcpro_participant_id);
+            if ( $state["status"] === self::MFA_SECRET_CONFIRMED ) {
+                return null;
+            }
+            if ( $state["status"] === self::MFA_SECRET_PENDING ) {
+                return $state["secret"];
+            }
+
+            $auth   = new Auth($this->module->APPTITLE);
+            $secret = $auth->create_totp_mfa_secret();
+            $this->module->framework->query(
+                "DELETE FROM redcap_external_modules_log_parameters WHERE log_id = ? AND name IN ('mfa_secret', 'mfa_secret_status')",
+                [ $rcpro_participant_id ]
+            );
+            $this->module->framework->query(
+                "INSERT INTO redcap_external_modules_log_parameters (log_id, name, value) VALUES (?, 'mfa_secret', ?), (?, 'mfa_secret_status', ?)",
+                [ $rcpro_participant_id, $secret, $rcpro_participant_id, self::MFA_SECRET_PENDING ]
+            );
             $this->module->logEvent("MFA Secret Stored", [
                 "rcpro_participant_id" => $rcpro_participant_id,
                 "rcpro_username"       => $this->getUserName($rcpro_participant_id)
             ]);
-            return $res;
+            return $this->getPendingMfaSecret($rcpro_participant_id);
         } catch ( \Exception $e ) {
             $this->module->logError("Error storing MFA secret", $e);
+            return null;
+        } finally {
+            $this->module->framework->query("SELECT RELEASE_LOCK(?)", [ $lock ]);
+        }
+    }
+
+    /**
+     * Marks the participant's pending authenticator app secret as confirmed
+     *
+     * Only call this once a code from the secret was entered in a session that has passed the
+     * email code (GHSA-7w53-j8g4-595v).
+     *
+     * @param int $rcpro_participant_id
+     * @param string $secret The secret the code was checked against
+     *
+     * @return bool Whether that secret is now the participant's confirmed secret
+     */
+    public function confirmMfaSecret(int $rcpro_participant_id, string $secret) : bool
+    {
+        try {
+            if ( $secret === "" || $this->getPendingMfaSecret($rcpro_participant_id) !== $secret ) {
+                return false;
+            }
+            $this->module->framework->query(
+                "UPDATE redcap_external_modules_log_parameters SET value = ? WHERE log_id = ? AND name = 'mfa_secret_status' AND value = ?",
+                [ self::MFA_SECRET_CONFIRMED, $rcpro_participant_id, self::MFA_SECRET_PENDING ]
+            );
+            $this->module->logEvent("MFA Secret Confirmed", [
+                "rcpro_participant_id" => $rcpro_participant_id,
+                "rcpro_username"       => $this->getUserName($rcpro_participant_id)
+            ]);
+            return $this->getConfirmedMfaSecret($rcpro_participant_id) === $secret;
+        } catch ( \Exception $e ) {
+            $this->module->logError("Error confirming MFA secret", $e);
+            return false;
         }
     }
 

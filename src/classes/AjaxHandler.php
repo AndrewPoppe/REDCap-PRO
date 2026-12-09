@@ -810,40 +810,56 @@ class AjaxHandler
         try {
             $auth = new Auth($this->module->APPTITLE);
             $auth->init();
-
-            // This runs before MFA is complete, so only reveal the secret while it is being set up
-            // on mfa.php. Otherwise the password alone would be enough to get the second factor.
-            $settings = new ProjectSettings($this->module);
-            if (
-                !$auth->is_logged_in() ||
-                !$auth->is_authenticator_app_setup_pending() ||
-                !$settings->mfaAuthenticatorAppEnabled((int) $this->project_id)
-            ) {
-                $this->module->logEvent("Authenticator App Info Request Refused", [
-                    "rcpro_participant_id" => $auth->get_participant_id()
-                ]);
-                return null;
-            }
-
-            $participantHelper    = new ParticipantHelper($this->module);
-            $rcpro_participant_id = $auth->get_participant_id();
-            $rcpro_username       = $participantHelper->getUserName($rcpro_participant_id);
-            $mfa_secret           = $participantHelper->getMfaSecret($rcpro_participant_id);
-            if ( empty($mfa_secret) ) {
-                $mfa_secret = $auth->create_totp_mfa_secret();
-                $participantHelper->storeMfaSecret($rcpro_participant_id, $mfa_secret);
-            }
-            $otpauth = $auth->create_totp_mfa_otpauth($rcpro_username, $mfa_secret);
-            $url     = $auth->get_totp_mfa_qr_url($otpauth, $this->module);
-
-            return [
-                'mfa_secret' => $mfa_secret,
-                'url'        => $url,
-                'username'   => $rcpro_username
-            ];
+            return $this->getAuthenticatorAppSetupInfo($auth);
         } catch ( \Throwable $e ) {
             $this->module->logError('Error showing Authenticator App Info', $e);
         }
+    }
+
+    /**
+     * The secret and QR code with which the participant of a session sets up an authenticator app on mfa.php
+     *
+     * This runs before MFA is complete, so the secret is only given to a session that has passed the
+     * email code, and only while the participant has no confirmed authenticator app; the secret of a
+     * confirmed one is only ever emailed (sendMFAInfo) (GHSA-7w53-j8g4-595v).
+     *
+     * @param Auth $auth The participant's session
+     *
+     * @return array{mfa_secret: string, url: string, username: string}|null
+     */
+    public function getAuthenticatorAppSetupInfo(Auth $auth) : ?array
+    {
+        $settings             = new ProjectSettings($this->module);
+        $participantHelper    = new ParticipantHelper($this->module);
+        $project_id           = (int) $this->project_id;
+        $rcpro_participant_id = (int) $auth->get_participant_id();
+
+        $mfa_secret = null;
+        if (
+            $auth->is_logged_in() &&
+            $rcpro_participant_id > 0 &&
+            $settings->mfaEnabled($project_id) &&
+            $settings->mfaAuthenticatorAppEnabled($project_id) &&
+            $auth->is_mfa_method_verified(Auth::MFA_METHOD_EMAIL)
+        ) {
+            $mfa_secret = $participantHelper->getMfaSecretForSetup($rcpro_participant_id);
+        }
+        if ( empty($mfa_secret) ) {
+            $this->module->logEvent("Authenticator App Info Request Refused", [
+                "rcpro_participant_id" => $rcpro_participant_id
+            ]);
+            return null;
+        }
+
+        $rcpro_username = $participantHelper->getUserName($rcpro_participant_id);
+        $otpauth        = $auth->create_totp_mfa_otpauth($rcpro_username, $mfa_secret);
+        $url            = $auth->get_totp_mfa_qr_url($otpauth, $this->module);
+
+        return [
+            'mfa_secret' => $mfa_secret,
+            'url'        => $url,
+            'username'   => $rcpro_username
+        ];
     }
 
     private function sendMFAInfo()

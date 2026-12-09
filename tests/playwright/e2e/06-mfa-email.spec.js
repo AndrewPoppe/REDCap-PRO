@@ -370,6 +370,28 @@ test.describe('a participant who has passed only the password', () => {
         expect(body).not.toContain('survey_username');
     });
 
+    // GHSA-7w53-j8g4-595v: without authenticator apps in the project, only the email code counts
+    test('cannot get an authenticator app secret or pass with an authenticator app code', async ({ adminPage, participantPage }) => {
+        const participant = await createParticipant(adminPage, project.pid);
+        await loginToMfaPage(participantPage, participant);
+
+        const instructions = await participantPage.evaluate(() => /** @type {any} */ (window).rcpro.ajax('showMFAInfo', []));
+        expect(instructions).toBeNull();
+
+        const csrf = await emailPanel(participantPage).locator('input[name="redcap_csrf_token"]').inputValue();
+        const posted = await participantPage.request.post(participantPage.url(), {
+            form: { mfa_token: '123456', authApp: 'true', redcap_csrf_token: csrf },
+            maxRedirects: 0,
+        });
+        expect(posted.status()).toBe(200);
+        expect(await posted.text()).toContain(TEXT.invalid);
+
+        const survey = await participantPage.request.get(project.surveyUrl, { maxRedirects: 0 });
+        expect(survey.status()).toBe(302);
+        expect(survey.headers().location).toContain('page=src%2Fmfa');
+        await expect(await moduleLogRows(adminPage, project.pid, participant.username, 'MFA Secret Stored')).toHaveCount(0);
+    });
+
     test('cannot submit the survey', async ({ adminPage, participantPage }) => {
         const participant = await createParticipant(adminPage, project.pid);
         await loginToMfaPage(participantPage, participant);

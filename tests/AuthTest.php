@@ -262,34 +262,116 @@ class AuthTest extends RedcapProTestCase
 
     public function testMfaIsNotVerifiedOnAnEmptySession()
     {
-        $this->assertEmpty($this->auth->is_mfa_verified());
+        $this->assertFalse($this->auth->is_mfa_method_verified(Auth::MFA_METHOD_EMAIL));
+        $this->assertFalse($this->auth->is_mfa_method_verified(Auth::MFA_METHOD_AUTHENTICATOR_APP));
+        $this->assertFalse($this->auth->is_mfa_verified_for_project($this->mfaProject(true), new ProjectSettings($this->module)));
     }
 
-    public function testMfaVerificationStatusCanBeSetAndRevoked()
+    public function testMfaVerificationIsKeptPerMethodAndCanBeCleared()
     {
-        $this->auth->set_mfa_verification_status(true);
-        $this->assertTrue($this->auth->is_mfa_verified());
+        $this->auth->set_mfa_verified(Auth::MFA_METHOD_AUTHENTICATOR_APP);
+        $this->assertTrue($this->auth->is_mfa_method_verified(Auth::MFA_METHOD_AUTHENTICATOR_APP));
+        $this->assertFalse($this->auth->is_mfa_method_verified(Auth::MFA_METHOD_EMAIL));
 
-        $this->auth->set_mfa_verification_status(false);
-        $this->assertFalse($this->auth->is_mfa_verified());
+        $this->auth->set_mfa_verified(Auth::MFA_METHOD_EMAIL);
+        $this->assertTrue($this->auth->is_mfa_method_verified(Auth::MFA_METHOD_EMAIL));
+        $this->assertTrue($this->auth->is_mfa_method_verified(Auth::MFA_METHOD_AUTHENTICATOR_APP));
+
+        $this->auth->clear_mfa_verification();
+        $this->assertFalse($this->auth->is_mfa_method_verified(Auth::MFA_METHOD_EMAIL));
+        $this->assertFalse($this->auth->is_mfa_method_verified(Auth::MFA_METHOD_AUTHENTICATOR_APP));
     }
 
-    public function testAuthenticatorAppSetupIsPendingOnlyWhileFlagged()
+    public function testUnknownMfaMethodIsRefused()
     {
-        $this->assertFalse($this->auth->is_authenticator_app_setup_pending());
-
-        $this->auth->set_authenticator_app_setup_pending(true);
-        $this->assertTrue($this->auth->is_authenticator_app_setup_pending());
-
-        $this->auth->set_authenticator_app_setup_pending(false);
-        $this->assertFalse($this->auth->is_authenticator_app_setup_pending());
+        $this->expectException(REDCapProException::class);
+        $this->auth->set_mfa_verified('sms');
     }
 
-    public function testAuthenticatorAppSetupPendingOnlyAcceptsBooleanTrue()
+    /** A project with MFA on, with or without authenticator apps (GHSA-7w53-j8g4-595v) */
+    private function mfaProject(bool $authenticatorApp) : int
     {
-        $_SESSION['REDCapPRO_authenticator_app_setup_pending'] = 1;
+        $pid = $this->createRedcapProject();
+        $this->module->setSystemSetting('mfa-system', true);
+        $this->module->setSystemSetting('mfa-authenticator-app-system', true);
+        $this->module->setProjectSetting('mfa', true, $pid);
+        $this->module->setProjectSetting('mfa-authenticator-app', $authenticatorApp, $pid);
+        return $pid;
+    }
 
-        $this->assertFalse($this->auth->is_authenticator_app_setup_pending());
+    public function testEmailCodeCountsInEveryMfaProject()
+    {
+        $settings = new ProjectSettings($this->module);
+        $this->auth->set_mfa_verified(Auth::MFA_METHOD_EMAIL);
+
+        $this->assertTrue($this->auth->is_mfa_verified_for_project($this->mfaProject(true), $settings));
+        $this->assertTrue($this->auth->is_mfa_verified_for_project($this->mfaProject(false), $settings));
+    }
+
+    public function testAuthenticatorAppCodeCountsOnlyInProjectsThatAllowAuthenticatorApps()
+    {
+        $settings  = new ProjectSettings($this->module);
+        $withApp   = $this->mfaProject(true);
+        $emailOnly = $this->mfaProject(false);
+        $this->auth->set_mfa_verified(Auth::MFA_METHOD_AUTHENTICATOR_APP);
+
+        $this->assertTrue($this->auth->is_mfa_verified_for_project($withApp, $settings));
+        $this->assertFalse($this->auth->is_mfa_verified_for_project($emailOnly, $settings));
+
+        // Read on every check: switching authenticator apps off takes effect in a running session
+        $this->module->setProjectSetting('mfa-authenticator-app', false, $withApp);
+        $this->assertFalse($this->auth->is_mfa_verified_for_project($withApp, $settings));
+        $this->module->setProjectSetting('mfa-authenticator-app', true, $withApp);
+        $this->module->setSystemSetting('mfa-authenticator-app-system', false);
+        $this->assertFalse($this->auth->is_mfa_verified_for_project($withApp, $settings));
+    }
+
+    public function testMfaVerificationCanBeReadFromOtherSessionValues()
+    {
+        $settings = new ProjectSettings($this->module);
+        $pid      = $this->mfaProject(false);
+        $this->auth->set_mfa_verified(Auth::MFA_METHOD_EMAIL);
+        $verified = $_SESSION;
+        $_SESSION = [];
+
+        $this->assertTrue($this->auth->is_mfa_verified_for_project($pid, $settings, $verified));
+        $this->assertFalse($this->auth->is_mfa_verified_for_project($pid, $settings));
+        $this->assertFalse($this->auth->is_mfa_verified_for_project($pid, $settings, []));
+    }
+
+    /**
+     * @dataProvider malformedVerificationProvider
+     */
+    public function testMalformedMfaVerificationValuesDoNotCount(array $session)
+    {
+        $this->assertFalse($this->auth->is_mfa_verified_for_project($this->mfaProject(true), new ProjectSettings($this->module), $session));
+    }
+
+    public static function malformedVerificationProvider() : array
+    {
+        return [
+            // The single flag sessions had before GHSA-7w53-j8g4-595v: such sessions are asked again
+            'old session-wide flag' => [ [ 'REDCapPRO_mfa_code_verified' => true ] ],
+            'not an array'          => [ [ 'REDCapPRO_mfa_verified_methods' => true ] ],
+            'method as a value'     => [ [ 'REDCapPRO_mfa_verified_methods' => [ 'email' ] ] ],
+            'one, not true'         => [ [ 'REDCapPRO_mfa_verified_methods' => [ 'email' => 1, 'authenticator-app' => 1 ] ] ],
+        ];
+    }
+
+    public function testLoggingInAsAnotherParticipantDropsTheSecondFactor()
+    {
+        $this->auth->set_login_values($this->participantRow());
+        $this->auth->set_mfa_verified(Auth::MFA_METHOD_EMAIL);
+        $code = $this->auth->generate_email_mfa_code();
+
+        // The same participant again (as reset-password.php does after the new password is saved)
+        $this->auth->set_login_values($this->participantRow());
+        $this->assertTrue($this->auth->is_mfa_method_verified(Auth::MFA_METHOD_EMAIL));
+        $this->assertSame($code, $this->auth->get_email_mfa_code());
+
+        $this->auth->set_login_values($this->participantRow([ 'log_id' => '4712', 'rcpro_username' => '123-45-679' ]));
+        $this->assertFalse($this->auth->is_mfa_method_verified(Auth::MFA_METHOD_EMAIL));
+        $this->assertArrayNotHasKey('REDCapPRO_email_mfa_code', $_SESSION);
     }
 
     // --- E-mail MFA code ---
@@ -333,7 +415,7 @@ class AuthTest extends RedcapProTestCase
         $code = $this->auth->generate_email_mfa_code();
 
         $this->assertTrue($this->auth->check_email_mfa_code($code));
-        $this->assertTrue($this->auth->is_mfa_verified());
+        $this->assertTrue($this->auth->is_mfa_method_verified(Auth::MFA_METHOD_EMAIL));
     }
 
     public function testWrongEmailCodeIsRejectedAndTheRealCodeStaysValid()
@@ -341,7 +423,7 @@ class AuthTest extends RedcapProTestCase
         $code = $this->auth->generate_email_mfa_code();
 
         $this->assertFalse($this->auth->check_email_mfa_code($this->differentCode($code)));
-        $this->assertEmpty($this->auth->is_mfa_verified());
+        $this->assertFalse($this->auth->is_mfa_method_verified(Auth::MFA_METHOD_EMAIL));
         $this->assertSame($code, $this->auth->get_email_mfa_code());
         $this->assertTrue($this->auth->check_email_mfa_code($code));
     }
@@ -350,7 +432,7 @@ class AuthTest extends RedcapProTestCase
     {
         // 0 is what mfa.php passes for input that is not a 6 to 8 digit number
         $this->assertFalse($this->auth->check_email_mfa_code(0));
-        $this->assertEmpty($this->auth->is_mfa_verified());
+        $this->assertFalse($this->auth->is_mfa_method_verified(Auth::MFA_METHOD_EMAIL));
     }
 
     public function testEmailCodeIsStillAcceptedAtExactlyItsLifetime()
@@ -364,7 +446,7 @@ class AuthTest extends RedcapProTestCase
         } while ( time() !== $now );
 
         $this->assertTrue($accepted);
-        $this->assertTrue($this->auth->is_mfa_verified());
+        $this->assertTrue($this->auth->is_mfa_method_verified(Auth::MFA_METHOD_EMAIL));
     }
 
     public function testEmailCodeIsRejectedOneSecondAfterItsLifetime()
@@ -373,7 +455,7 @@ class AuthTest extends RedcapProTestCase
         $this->backdateEmailCode(self::EMAIL_CODE_LIFETIME_SECONDS + 1);
 
         $this->assertFalse($this->auth->check_email_mfa_code($code));
-        $this->assertEmpty($this->auth->is_mfa_verified());
+        $this->assertFalse($this->auth->is_mfa_method_verified(Auth::MFA_METHOD_EMAIL));
     }
 
     public function testExpiredEmailCodeIsClearedSoThatANewOneIsIssued()

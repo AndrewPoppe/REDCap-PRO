@@ -402,6 +402,95 @@ class AjaxHandlerTest extends RedcapProTestCase
         $this->assertStringNotContainsString($participant['username'], $result);
     }
 
+    // ---------------------------------------------------------------- authenticator app setup (GHSA-7w53-j8g4-595v)
+
+    /**
+     * A participant's session on the 2-Step Login page of a project with MFA, after the password
+     *
+     * @return array{0: Auth, 1: array} the session and the participant
+     */
+    private function participantSessionForSetup(bool $authenticatorAppAllowed = true) : array
+    {
+        $this->module->setSystemSetting('mfa-system', true);
+        $this->module->setSystemSetting('mfa-authenticator-app-system', true);
+        $this->module->setProjectSetting('mfa', true, $this->pid);
+        $this->module->setProjectSetting('mfa-authenticator-app', $authenticatorAppAllowed, $this->pid);
+        $participant = $this->createParticipant();
+        $this->enrollParticipant($participant['id'], $this->pid);
+        $_SESSION['REDCapPRO_loggedin']       = true;
+        $_SESSION['REDCapPRO_participant_id'] = $participant['id'];
+        $_SESSION['REDCapPRO_username']       = $participant['username'];
+        return [ new Auth($this->module->APPTITLE), $participant ];
+    }
+
+    private function setupInfo(Auth $auth) : ?array
+    {
+        return (new AjaxHandler($this->module, 'showMFAInfo', [], $this->pid))->getAuthenticatorAppSetupInfo($auth);
+    }
+
+    public function testSetupInstructionsAreRefusedToASessionWithOnlyThePassword()
+    {
+        [ $auth, $participant ] = $this->participantSessionForSetup();
+
+        $this->assertNull($this->setupInfo($auth));
+        $this->assertNull((new ParticipantHelper($this->module))->getMfaSecret($participant['id']), 'no secret is created');
+        $this->assertCount(1, $this->findLogs('Authenticator App Info Request Refused'));
+    }
+
+    public function testSetupInstructionsAreRefusedToASessionThatPassedOnlyAnAuthenticatorAppCode()
+    {
+        [ $auth, $participant ] = $this->participantSessionForSetup();
+        $auth->set_mfa_verified(Auth::MFA_METHOD_AUTHENTICATOR_APP);
+
+        $this->assertNull($this->setupInfo($auth));
+        $this->assertNull((new ParticipantHelper($this->module))->getMfaSecret($participant['id']));
+    }
+
+    public function testSetupInstructionsAreRefusedWhereAuthenticatorAppsAreNotAllowed()
+    {
+        [ $auth, $participant ] = $this->participantSessionForSetup(false);
+        $auth->set_mfa_verified(Auth::MFA_METHOD_EMAIL);
+
+        $this->assertNull($this->setupInfo($auth));
+        $this->assertNull((new ParticipantHelper($this->module))->getMfaSecret($participant['id']));
+    }
+
+    public function testSetupInstructionsAreRefusedWithoutALogin()
+    {
+        [ $auth ] = $this->participantSessionForSetup();
+        $auth->set_mfa_verified(Auth::MFA_METHOD_EMAIL);
+        unset($_SESSION['REDCapPRO_loggedin']);
+
+        $this->assertNull($this->setupInfo($auth));
+    }
+
+    public function testAfterTheEmailCodeTheSetupInstructionsShowAPendingSecret()
+    {
+        [ $auth, $participant ] = $this->participantSessionForSetup();
+        $auth->set_mfa_verified(Auth::MFA_METHOD_EMAIL);
+        $helper = new ParticipantHelper($this->module);
+
+        $info = $this->setupInfo($auth);
+
+        $this->assertMatchesRegularExpression('/^[A-Z2-7]{16}$/', $info['mfa_secret']);
+        $this->assertSame($participant['username'], $info['username']);
+        $this->assertStringContainsString('generate_qr_code', $info['url']);
+        $this->assertStringContainsString($info['mfa_secret'], $info['url']);
+        $this->assertSame($info['mfa_secret'], $helper->getPendingMfaSecret($participant['id']));
+        $this->assertNull($helper->getConfirmedMfaSecret($participant['id']));
+        $this->assertSame($info['mfa_secret'], $this->setupInfo($auth)['mfa_secret'], 'shown again until confirmed');
+    }
+
+    public function testConfirmedSecretIsNeverShownOnScreen()
+    {
+        [ $auth, $participant ] = $this->participantSessionForSetup();
+        $auth->set_mfa_verified(Auth::MFA_METHOD_EMAIL);
+        $helper = new ParticipantHelper($this->module);
+        $helper->confirmMfaSecret($participant['id'], $this->setupInfo($auth)['mfa_secret']);
+
+        $this->assertNull($this->setupInfo($auth));
+    }
+
     // ---------------------------------------------------------------- CSV imports
 
     public function csvImportActionProvider() : array
