@@ -339,9 +339,9 @@ class REDCapPRO extends AbstractExternalModule
                     window.rcpro.sessionCheckPage = '" . $this->getUrl("src/session_check.php", true) . "';
                     window.rcpro.timeout_minutes = " . $settings->getTimeoutMinutes() . ";
                     window.rcpro.warning_minutes = " . $settings->getTimeoutWarningMinutes() . ";
-                    window.rcpro.timeout_message1 = '" . $this->tt("timeout_message1", ['{SECONDS}']) . "';
-                    window.rcpro.timeout_message2 = '" . $this->tt("timeout_message2") . "';
-                    window.rcpro.timeout_button_text = '" . $this->tt("timeout_button_text") . "';
+                    window.rcpro.timeout_message1 = " . $this->toJavascriptString($this->tt("timeout_message1", ['{SECONDS}'])) . ";
+                    window.rcpro.timeout_message2 = " . $this->toJavascriptString($this->tt("timeout_message2")) . ";
+                    window.rcpro.timeout_button_text = " . $this->toJavascriptString($this->tt("timeout_button_text")) . ";
                     window.rcpro.initTimeout();
                     window.rcpro.initSessionCheck();
                 </script>";
@@ -554,9 +554,9 @@ class REDCapPRO extends AbstractExternalModule
                 window.rcpro.sessionCheckPage = '" . $this->getUrl("src/session_check.php", true) . "';
                 window.rcpro.timeout_minutes = " . $settings->getTimeoutMinutes() . ";
                 window.rcpro.warning_minutes = " . $settings->getTimeoutWarningMinutes() . ";
-                window.rcpro.timeout_message1 = '" . $this->tt("timeout_message1", ['{SECONDS}']) . "';
-                window.rcpro.timeout_message2 = '" . $this->tt("timeout_message2") . "';
-                window.rcpro.timeout_button_text = '" . $this->tt("timeout_button_text") . "';
+                window.rcpro.timeout_message1 = " . $this->toJavascriptString($this->tt("timeout_message1", ['{SECONDS}'])) . ";
+                window.rcpro.timeout_message2 = " . $this->toJavascriptString($this->tt("timeout_message2")) . ";
+                window.rcpro.timeout_button_text = " . $this->toJavascriptString($this->tt("timeout_button_text")) . ";
                 window.rcpro.initTimeout();
                 window.rcpro.initSessionCheck();
             </script>";
@@ -890,6 +890,19 @@ class REDCapPRO extends AbstractExternalModule
         } catch ( \Exception $e ) {
             $this->logError("Error sending email reset email", $e);
         }
+    }
+
+    /**
+     * A string as a JavaScript string literal, safe inside an inline script
+     *
+     * Translations can contain quotes and line breaks (issue #120)
+     *
+     * @param string $value
+     * @return string
+     */
+    public function toJavascriptString(string $value) : string
+    {
+        return json_encode($value, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE);
     }
 
     /**

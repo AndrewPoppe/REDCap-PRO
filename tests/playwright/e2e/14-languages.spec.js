@@ -547,13 +547,8 @@ test.describe('language chooser for participants', () => {
         expect(await surveyWarningIn(adminPage, participantPage, 'Deutsch', snap)).toEqual(warningTexts(DE));
     });
 
-    // Module bug: REDCapPRO.php:560-562 (and :322-324 for the survey queue) write the translated
-    // texts into single-quoted JavaScript strings without escaping them. The French
-    // timeout_message1 contains an apostrophe ("l'inactivité"), so the inline script fails with
-    // "SyntaxError: Unexpected identifier 'inactivité'". Expected: the French warning texts, no
-    // script error. Actual: empty texts, and window.rcpro.initTimeout() and initSessionCheck()
-    // never run, so a French-speaking participant is never logged out for inactivity.
-    test.fixme('a logged-in participant\'s survey gets the inactivity warning in French', async ({ adminPage, participantPage, snap }) => {
+    // Issue #120: the timeout texts used to be written into single-quoted JavaScript strings
+    test('a logged-in participant\'s survey gets the inactivity warning in French', async ({ adminPage, participantPage, snap }) => {
         /** @type {string[]} */
         const errors = [];
         participantPage.on('pageerror', (error) => errors.push(error.message));
@@ -777,12 +772,8 @@ test.describe('custom languages', () => {
         await snap(participantPage, 'login page in the imported language');
     });
 
-    // Module bug: rcpro_module.parseINIString (src/settings.php:691-710)
-    // keeps the double quotes around each value, and the editor writes the value unescaped
-    // into value="..." (src/settings.php:920), so a quoted value - the format of the module's
-    // own .ini downloads and of the files in lang/ - shows up as an empty field.
-    // Expected: the field holds "Ini Login". Actual: the field is empty.
-    test.fixme('a .ini file in the format of the module\'s own downloads imports with its strings', async ({ adminPage }) => {
+    // Issue #151: the parser used to keep the quotes around each .ini value
+    test('a .ini file in the format of the module\'s own downloads imports with its strings', async ({ adminPage }) => {
         await openSettings(adminPage, project.pid);
         await adminPage.locator('#add-language-btn').click();
         await adminPage.locator('#add-language-from-file-btn').click();
@@ -827,12 +818,8 @@ test.describe('custom languages', () => {
             message: new RegExp(`^${EN.project_settings_language_upload_error3.replace(/\./g, '\\.')} `),
         },
     ]) {
-        // Module bug: preConfirm of the upload dialog (src/settings.php:787-819) rejects its
-        // promise for these files instead of calling Swal.showValidationMessage(), so SweetAlert
-        // shows no message and leaves Submit and Cancel disabled. Expected: the module's own
-        // message ("Unsupported file type..." / "Invalid file. ..."). Actual: an empty
-        // validation message and a dialog that cannot be submitted or cancelled.
-        test.fixme(`the upload dialog refuses ${label} with a message`, async ({ adminPage, snap }) => {
+        // Issue #152: preConfirm used to reject, which left the dialog without a message
+        test(`the upload dialog refuses ${label} with a message`, async ({ adminPage, snap }) => {
             await openUploadDialog(adminPage);
             await adminPage.locator('#language-file-input').setInputFiles(file);
             await swal(adminPage).getByRole('button', { name: EN.project_submit }).click();
@@ -893,14 +880,8 @@ test.describe('custom languages', () => {
         }
     });
 
-    // Module bug: Language.php:248 creates `new \REDCapProException(...)`, a class that does not
-    // exist (it lives in the module's namespace). The line runs when the language to show is not
-    // active, which happens once the custom language that is the project default has been
-    // deleted (Delete is not blocked for the default) and another language is switched on.
-    // Expected: the login page opens in English or German. Actual: "REDCap crashed due to an
-    // unexpected fatal error!" (Error: Class "REDCapProException" not found) on the login page and,
-    // through the same code path, on every other REDCapPRO page of the project.
-    test.fixme('after the custom language that is the default is deleted, the project\'s pages still open', async ({ browser, adminPage, participantPage }) => {
+    // Issue #122: Language.php used a class name outside the module's namespace
+    test('after the custom language that is the default is deleted, the project\'s pages still open', async ({ browser, adminPage, participantPage }) => {
         // A project of its own: the module may leave it unusable
         const own = await newProject(browser, 'Languages deleted default');
         const code = unique('Gone');
