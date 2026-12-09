@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { test, expect } = require('../fixtures/test');
-const { createTestProject, createParticipant, uniqueEmail, unique, swal, USERNAME_PATTERN } = require('../fixtures/rcpro');
+const { createTestProject, createParticipant, uniqueEmail, unique, swal, USERNAME_PATTERN, closeSettingsDialog } = require('../fixtures/rcpro');
 const { moduleUrl, versionUrl, getModuleSettings, saveModuleSettings, csrfToken, asAdmin } = require('../fixtures/redcap');
 const { config } = require('../fixtures/config');
 
@@ -36,8 +36,8 @@ const FR = readLanguageFile('Français');
 
 /**
  * System settings this file depends on, and their value during this file.
- * Custom logos must be allowed: without them the Settings page's script stops before it
- * wires up the Language Manager (module bug, see the fixme in "Language Manager").
+ * Custom logos are allowed, which adds the logo field to the Settings page; the Language
+ * Manager test "while custom logos are not allowed" covers the page without it.
  */
 const BASELINE = {
     'allow-custom-logo-system': true,
@@ -181,6 +181,7 @@ async function saveSettings(page) {
         page.locator('#rcpro-submit-button').click(),
     ]);
     await page.waitForLoadState('load');
+    await closeSettingsDialog(page);
     await expect(page.locator('#settings-form')).toBeVisible();
 }
 
@@ -399,12 +400,7 @@ test.describe('Language Manager', () => {
         expect((await getModuleSettings(adminPage, project.pid))['language_strings_English']).toBeFalsy();
     });
 
-    // Module bug: src/settings.php:719 adds a listener to #project-header-logo-file, which only
-    // exists while custom logos are allowed system-wide. Otherwise the page's $(document).ready
-    // handler stops with a TypeError before it attaches the Language Manager's handlers
-    // (src/settings.php:752 onwards). Expected: the switch saves the language as active.
-    // Actual: nothing happens; no language can be switched on, added, edited or deleted.
-    test.fixme('the Language Manager works while custom logos are not allowed', async ({ adminPage }) => {
+    test('the Language Manager works while custom logos are not allowed', async ({ adminPage }) => {
         await saveModuleSettings(adminPage, null, { 'allow-custom-logo-system': false });
         try {
             await openSettings(adminPage, project.pid);

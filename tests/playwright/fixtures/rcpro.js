@@ -325,6 +325,22 @@ async function setProjectMfa(staffPage, pid, { mfa, authenticatorApp = false }) 
         submit.click(),
     ]);
     await staffPage.waitForLoadState('load');
+    await closeSettingsDialog(staffPage);
+}
+
+/**
+ * Close the dialog the Settings page opens after a save ("Settings saved"), if it opened one.
+ * It has no button and stays until it is dismissed, hiding the page from role locators.
+ * The page opens it while loading, so call this once the page has loaded.
+ * @param {import('@playwright/test').Page} page
+ */
+async function closeSettingsDialog(page) {
+    const popup = page.locator('.swal2-popup');
+    if ((await popup.count()) === 0) return;
+    // A failed save is not something to close and carry on from
+    await expect(page.locator('.swal2-popup.swal2-icon-error')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(popup).toHaveCount(0);
 }
 
 /**
@@ -423,6 +439,7 @@ module.exports = {
     submitLogin,
     loginOnSurvey,
     setProjectMfa,
+    closeSettingsDialog,
     waitForMfaCode,
     submitMfaCode,
     moduleLogRows,
