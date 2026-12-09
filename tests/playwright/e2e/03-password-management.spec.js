@@ -785,12 +785,10 @@ test.describe('Forgot username', () => {
         await snap(participantPage, 'username email');
     });
 
-    // Module bug: src/forgot-username.php:38
-    // Expected: a username is only ever sent to the address stored for the account.
-    // Actual: the lookup ignores accents as well as letter case (the log table's collation is
-    // utf8mb4_unicode_ci) and src/forgot-username.php:38 sends the email to the address that
-    // was typed, so an address nobody registered receives the participant's username.
-    test.fixme('an address that only resembles a registered one is not sent the username', async ({ adminPage, participantPage, mail, snap }) => {
+    // A username is only ever sent to the address stored for the account. The lookup ignores
+    // accents as well as letter case (the log table's collation is utf8mb4_unicode_ci), so an
+    // address nobody registered can match one that is (GHSA-p86r-v7qv-4c2m)
+    test('an address that only resembles a registered one is not sent the username', async ({ adminPage, participantPage, mail, snap }) => {
         const participant = await registerParticipant(adminPage, project.pid, { email: uniqueEmail('lookalike') });
         const lookAlike = participant.email.replace('lookalike', 'lookalik\u00e9');
 
