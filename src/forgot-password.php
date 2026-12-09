@@ -32,11 +32,13 @@ if ( $_SERVER["REQUEST_METHOD"] === "POST" ) {
             if ( !isset($rcpro_participant_id) ) {
                 $rcpro_participant_id = $participantHelper->getParticipantIdFromEmail($username);
             }
-            if ( isset($rcpro_participant_id) ) {
-                $module->logEvent("Password Reset Email Sent", [
+            if (
+                isset($rcpro_participant_id)
+                && $module->logReminderEmailIfAllowed("Password Reset Email Sent", [
                     "rcpro_participant_id" => $rcpro_participant_id,
                     "rcpro_username"       => $username
-                ]);
+                ])
+            ) {
                 $module->sendPasswordResetEmail($rcpro_participant_id, true);
             }
             echo '<div style="text-align: center; font-size: large;"><p><br>' . $module->tt("forgot_password_message1") . '</p></div>';

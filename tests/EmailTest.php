@@ -324,4 +324,46 @@ class EmailTest extends RedcapProTestCase
 
         $this->assertStringContainsString('?subject=Help%20%26%20support&body=REDCapPRO%20Username%3A%20123-45-678%0A', $link);
     }
+
+    // --- Emails asked for without logging in (GHSA-54q5-pv48-6vqh) ---
+
+    public function testOnlyALimitedNumberOfReminderEmailsAreAllowedPerParticipant()
+    {
+        $p     = $this->createParticipant();
+        $other = $this->createParticipant();
+        $params = fn ($participant) => [ 'rcpro_participant_id' => $participant['id'], 'rcpro_username' => $participant['username'] ];
+
+        for ( $i = 0; $i < REDCapPRO::REMINDER_EMAIL_LIMIT; $i++ ) {
+            $this->assertTrue($this->module->logReminderEmailIfAllowed('Password Reset Email Sent', $params($p)), "email {$i}");
+        }
+        $this->assertFalse($this->module->logReminderEmailIfAllowed('Password Reset Email Sent', $params($p)));
+
+        // Every allowed email is logged, even within the same second
+        $this->assertCount(REDCapPRO::REMINDER_EMAIL_LIMIT, $this->findLogs('Password Reset Email Sent'));
+        $refused = $this->findLogs('Email Not Sent - Limit Reached', [ 'rcpro_participant_id', 'email_type' ]);
+        $this->assertCount(1, $refused);
+        $this->assertEquals($p['id'], $refused[0]['rcpro_participant_id']);
+        $this->assertSame('Password Reset Email Sent', $refused[0]['email_type']);
+
+        // Counted per participant and per kind of email
+        $this->assertTrue($this->module->logReminderEmailIfAllowed('Password Reset Email Sent', $params($other)));
+        $this->assertTrue($this->module->logReminderEmailIfAllowed('Username Reminder Email Sent', $params($p)));
+    }
+
+    public function testReminderEmailsOlderThanThePeriodDoNotCount()
+    {
+        $p      = $this->createParticipant();
+        $params = [ 'rcpro_participant_id' => $p['id'], 'rcpro_username' => $p['username'] ];
+        for ( $i = 0; $i < REDCapPRO::REMINDER_EMAIL_LIMIT; $i++ ) {
+            $this->module->logReminderEmailIfAllowed('Username Reminder Email Sent', $params);
+        }
+        $this->assertFalse($this->module->logReminderEmailIfAllowed('Username Reminder Email Sent', $params));
+
+        $old = date('Y-m-d H:i:s', time() - REDCapPRO::REMINDER_EMAIL_PERIOD_SECONDS - 60);
+        foreach ( $this->findLogs('Username Reminder Email Sent') as $row ) {
+            $this->module->query('UPDATE redcap_external_modules_log SET timestamp = ? WHERE log_id = ?', [ $old, $row['log_id'] ]);
+        }
+
+        $this->assertTrue($this->module->logReminderEmailIfAllowed('Username Reminder Email Sent', $params));
+    }
 }

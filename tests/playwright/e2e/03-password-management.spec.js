@@ -566,6 +566,24 @@ test.describe('Forgot password', () => {
         await participantPage.goto(secondReset);
         await expect(participantPage.locator('input[name="new_password"]')).toBeVisible();
     });
+    // GHSA-54q5-pv48-6vqh
+    test('a participant is sent at most three reset emails in a row, and the page says the same each time', async ({ adminPage, participantPage, mail }) => {
+        const participant = await registerParticipant(adminPage, project.pid);
+        // The account email comes first; only the emails after it are counted
+        await mail.waitForEmail({ to: participant.email, subject: SUBJECT.ACCOUNT });
+        await mail.deleteTo(participant.email);
+        await participantPage.waitForTimeout(1500);
+        const since = Date.now();
+        for (let i = 0; i < 4; i++) {
+            await participantPage.goto(participantUrl('src/forgot-password'));
+            await participantPage.locator('input[name="username"]').fill(i % 2 ? participant.email : participant.username);
+            await submitForm(participantPage);
+            await expect(participantPage.getByText(RESET_REQUESTED), `request ${i + 1}`).toBeVisible();
+        }
+        await expect.poll(async () => (await mail.list({ to: participant.email, subject: SUBJECT.ACCOUNT, since })).length).toBe(3);
+        await mail.expectNoEmail({ to: participant.email, subject: SUBJECT.ACCOUNT, since: Date.now() });
+        expect((await mail.list({ to: participant.email, subject: SUBJECT.ACCOUNT, since })).length).toBe(3);
+    });
 });
 
 test.describe('Reset password', () => {
