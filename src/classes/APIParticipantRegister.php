@@ -11,8 +11,8 @@ class APIParticipantRegister extends APIHandler
     private array $dags = [];
     public function __construct(REDCapPRO $module, array $payload)
     {
+        // The payload is validated by contentsValid(), once the user is known to be allowed to use the API
         parent::__construct($module, $payload);
-        $this->contentsValid();
     }
 
     public function contentsValid() : bool
