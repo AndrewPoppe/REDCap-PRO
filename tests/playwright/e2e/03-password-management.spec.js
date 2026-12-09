@@ -581,7 +581,9 @@ test.describe('Forgot password', () => {
             await expect(participantPage.getByText(RESET_REQUESTED), `request ${i + 1}`).toBeVisible();
         }
         await expect.poll(async () => (await mail.list({ to: participant.email, subject: SUBJECT.ACCOUNT, since })).length).toBe(3);
-        await mail.expectNoEmail({ to: participant.email, subject: SUBJECT.ACCOUNT, since: Date.now() });
+        // Still three a while later: the fourth request sent nothing. (Not expectNoEmail from now:
+        // its second of clock slack can count the third email if it arrived just before.)
+        await participantPage.waitForTimeout(3000);
         expect((await mail.list({ to: participant.email, subject: SUBJECT.ACCOUNT, since })).length).toBe(3);
     });
 });
