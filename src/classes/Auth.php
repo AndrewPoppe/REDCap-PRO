@@ -106,29 +106,14 @@ class Auth
     /**
      * Ends this browser's REDCapPRO session, leaving any REDCap session alone
      *
+     * The session is deleted by its ID from the cookie, so no session has to be started
+     *
      * @return void
      */
-    public function end_redcappro_session() : void
+    public function destroySession()
     {
         $session_id = $_COOKIE[$this->SESSION_NAME] ?? null;
         if ( is_string($session_id) && $session_id !== "" ) {
-            // Whatever session is active is not this one: keep it as it is
-            if ( session_status() === PHP_SESSION_ACTIVE ) {
-                session_write_close();
-            }
-            session_id($session_id);
-            session_name($this->SESSION_NAME);
-            session_start();
-            session_unset();
-            session_destroy();
-        }
-        $this->destroySession();
-    }
-
-    public function destroySession()
-    {
-        $session_id = $_COOKIE[$this->SESSION_NAME];
-        if ( isset($session_id) ) {
             \Session::destroy($session_id);
         }
         \Session::deletecookie($this->SESSION_NAME);
