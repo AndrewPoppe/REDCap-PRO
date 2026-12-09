@@ -415,13 +415,9 @@ test.describe('enrolling a participant', () => {
         await expectNotEnrolled(page, participant);
     });
 
-    // Module bug: src/enroll.php:44-66
-    // Expected: a crafted form post with a participant ID that does not exist is refused (error
-    // dialog, no enrollment). Actual: src/enroll.php:44-66 never checks that the ID belongs to a
-    // participant; ParticipantHelper::isParticipantActive() returns true when no row is found
-    // (src/classes/ParticipantHelper.php:659), so a LINK to a non-existent participant is created
-    // and the success dialog is shown.
-    test.fixme('a crafted enrollment of a participant ID that does not exist is refused', async ({ adminPage }) => {
+    // Issue #143: isParticipantActive() is true for an ID with no row, so enroll.php has to check
+    // that the ID belongs to a participant
+    test('a crafted enrollment of a participant ID that does not exist is refused', async ({ adminPage }) => {
         const response = await postEnrollForm(adminPage, { id: '2147483000', dag: '' });
         expect(await response.text()).toContain(TEXT.enrollError);
     });

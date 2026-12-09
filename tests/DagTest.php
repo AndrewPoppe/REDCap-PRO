@@ -150,6 +150,20 @@ class DagTest extends RedcapProTestCase
         $this->assertSame((string) $dagId, $this->dag->getParticipantDag($linkId));
     }
 
+    public function testUpdateDagWorksOutsideTheProjectOfTheEnrollment()
+    {
+        // Issue #147: the check for an existing DAG used to be limited to the current project
+        $pid    = $this->createRedcapProject();
+        $north  = $this->createDag($pid, 'Site North');
+        $south  = $this->createDag($pid, 'Site South');
+        $linkId = $this->enrollParticipant($this->createParticipant()['id'], $pid, $north)['link_id'];
+        $this->setProjectContext($this->createRedcapProject());
+
+        $this->assertTrue($this->dag->updateDag($linkId, $south));
+
+        $this->assertSame((string) $south, $this->dag->getParticipantDag($linkId));
+    }
+
     public function testUpdateDagOnlyChangesTheGivenEnrollment()
     {
         $pid    = $this->createRedcapProject();
@@ -192,13 +206,6 @@ class DagTest extends RedcapProTestCase
 
     public function testUpdateDagToNoDagSucceedsForAnEnrollmentWithoutDag()
     {
-        $this->markTestIncomplete(
-            'Module bug: updateDag($linkId, null) for an enrollment that has no project_dag parameter should '
-            . 'succeed and leave it without a DAG, but it INSERTs a NULL value into the NOT NULL column '
-            . '(MySQL error 1048), so it returns NULL and logs "Error updating participant\'s DAG"; '
-            . 'the Manage page then reports a failed DAG change; src/classes/DAG.php:167-174'
-        );
-
         $pid    = $this->createRedcapProject();
         $linkId = $this->enrollParticipant($this->createParticipant()['id'], $pid)['link_id'];
 

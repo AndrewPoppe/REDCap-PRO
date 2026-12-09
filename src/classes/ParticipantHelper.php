@@ -29,6 +29,14 @@ class ParticipantHelper
      */
     public function changeEmailAddress(int $rcpro_participant_id, string $new_email)
     {
+        // The pages check the address in the browser only (issue #142)
+        if ( !filter_var($new_email, FILTER_VALIDATE_EMAIL) ) {
+            $this->module->logEvent("Refused invalid email address change", [
+                "rcpro_participant_id" => $rcpro_participant_id,
+                "redcap_user"          => $this->module->safeGetUsername()
+            ]);
+            return false;
+        }
         $current_email = $this->getEmail($rcpro_participant_id);
         $SQL           = "UPDATE redcap_external_modules_log_parameters SET value = ? WHERE log_id = ? AND name = 'email'";
         try {
@@ -76,6 +84,10 @@ class ParticipantHelper
         $SQL1        = "UPDATE redcap_external_modules_log_parameters SET value = ? WHERE log_id = ? AND name = 'fname'";
         $SQL2        = "UPDATE redcap_external_modules_log_parameters SET value = ? WHERE log_id = ? AND name = 'lname'";
         $participant = $this->getParticipant($this->getUserName($rcpro_participant_id));
+        if ( empty($participant) ) {
+            // Not a participant (issue #146)
+            return false;
+        }
         try {
             $result1 = $this->module->query($SQL1, [ $fname, $rcpro_participant_id ]);
             if ( !$result1 ) {
@@ -426,7 +438,7 @@ class ParticipantHelper
      * 
      * @return array|NULL user information
      */
-    public function getParticipant(string $username)
+    public function getParticipant(?string $username)
     {
         if ( $username === NULL ) {
             return NULL;
@@ -701,7 +713,8 @@ class ParticipantHelper
      */
     private function setActiveStatus($rcpro_participant_id, int $value)
     {
-        if ( $this->module->countLogsValidated("log_id = ? AND active is not null", [ $rcpro_participant_id ]) > 0 ) {
+        // Any project: without this clause the framework limits the query to the current one (issue #147)
+        if ( $this->module->countLogsValidated("log_id = ? AND active is not null AND (project_id IS NULL OR project_id IS NOT NULL)", [ $rcpro_participant_id ]) > 0 ) {
             $SQL = "UPDATE redcap_external_modules_log_parameters SET value = ? WHERE log_id = ? AND name = 'active'";
         } else {
             $SQL = "INSERT INTO redcap_external_modules_log_parameters (value, name, log_id) VALUES (?, 'active', ?)";

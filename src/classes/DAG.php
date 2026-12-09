@@ -143,7 +143,7 @@ class DAG
      */
     public function getParticipantDag(int $rcpro_link_id)
     {
-        $SQL = "SELECT project_dag WHERE log_id = ?";
+        $SQL = "SELECT project_dag WHERE log_id = ? AND (project_id IS NULL OR project_id IS NOT NULL)";
         try {
             $result = $this->module->selectLogs($SQL, [ $rcpro_link_id ]);
             if ( $row = $result->fetch_assoc() ) {
@@ -164,13 +164,17 @@ class DAG
      */
     public function updateDag(int $rcpro_link_id, ?int $dag_id)
     {
-        if ( $this->module->countLogsValidated("log_id = ? AND project_dag is not null", [ $rcpro_link_id ]) > 0 ) {
+        // Any project: without this clause the framework limits the query to the current one (issue #147)
+        if ( $this->module->countLogsValidated("log_id = ? AND project_dag is not null AND (project_id IS NULL OR project_id IS NOT NULL)", [ $rcpro_link_id ]) > 0 ) {
             $SQL = "UPDATE redcap_external_modules_log_parameters SET value = ? WHERE log_id = ? AND name = 'project_dag'";
+        } elseif ( $dag_id === null ) {
+            // No DAG stored and none wanted: the column is NOT NULL, so there is nothing to insert (issue #129)
+            return true;
         } else {
             $SQL = "INSERT INTO redcap_external_modules_log_parameters (value, name, log_id) VALUES (?, 'project_dag', ?)";
         }
         try {
-            return $this->module->query($SQL, [ $dag_id, $rcpro_link_id ]);
+            return $this->module->query($SQL, [ $dag_id ?? "", $rcpro_link_id ]);
         } catch ( \Exception $e ) {
             $this->module->logError("Error updating participant's DAG", $e);
         }

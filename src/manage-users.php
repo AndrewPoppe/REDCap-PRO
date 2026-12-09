@@ -168,6 +168,13 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
                 ajax: function (data, callback, settings) {
                     RCPRO_module.ajax('getStaff', {})
                         .then(response => {
+                            // A refusal (such as after a manager demotes themselves) is a message,
+                            // not rows (issue #148)
+                            if (!Array.isArray(response)) {
+                                console.warn(response);
+                                callback({ data: [] });
+                                return;
+                            }
                             callback({ data: response });
                         })
                         .catch(error => {

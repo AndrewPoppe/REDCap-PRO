@@ -48,7 +48,11 @@ if ( isset($_POST["id"]) && isset($project_id) ) {
 
     // If participant is not active, don't enroll them
     $participantHelper = new ParticipantHelper($module);
-    if ( !$participantHelper->isParticipantActive($rcpro_participant_id) ) {
+    $rcpro_username    = $participantHelper->getUserName($rcpro_participant_id);
+    if ( $rcpro_username === null ) {
+        // Not a participant (issue #143)
+        echo "<script defer>Swal.fire({'title':'" . $module->tt("project_enroll_error") . "', 'icon':'error', 'showConfirmButton': false});</script>";
+    } elseif ( !$participantHelper->isParticipantActive($rcpro_participant_id) ) {
 
         echo "<script defer>Swal.fire({'title':'" . $module->tt("project_enroll_participant_not_active") . "', 'html':'" . $module->tt("project_enroll_contact_admin") . "', 'icon':'info', 'showConfirmButton': false});</script>";
     } else {
@@ -61,7 +65,6 @@ if ( isset($_POST["id"]) && isset($project_id) ) {
             $dag = $redcap_dag;
         }
         $pid            = intval($project_id);
-        $rcpro_username = $participantHelper->getUserName($rcpro_participant_id);
         $projectHelper  = new ProjectHelper($module);
         $result         = $projectHelper->enrollParticipant($rcpro_participant_id, $pid, $dag, $rcpro_username);
 

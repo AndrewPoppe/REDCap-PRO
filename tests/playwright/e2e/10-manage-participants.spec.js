@@ -648,11 +648,8 @@ test.describe('role and DAG checks of the form handler', () => {
         await expect(rowOf(adminPage, participant).locator('select.dag_select option:checked')).toHaveText('DAG 1');
     });
 
-    test.fixme('a crafted request to change the email address to something that is not an email address is refused', async ({ adminPage, snap }) => {
-        // Module bug: src/manage.php:130-159
-        // Expected: the server checks the address, as the dialog does. Actual: changeEmail() in
-        // src/manage.php:130-159 only checks that no participant has the address yet, so
-        // "not-an-address" is stored and the participant can no longer receive any email.
+    test('a crafted request to change the email address to something that is not an email address is refused', async ({ adminPage, snap }) => {
+        // Issue #142: the server checks the address, not only the dialog
         const participant = await registerParticipant(adminPage, project.pid, { enroll: true, dag: 'DAG 1' });
         await openManagePage(adminPage);
         const id = await participantIdOf(adminPage, participant);

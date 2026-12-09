@@ -424,11 +424,19 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
 
         if (projectHasDags && userDag === '') {
             let selectedDag = userDag;
+            // Unassigned first and selected: SweetAlert ignores an empty inputValue, and object keys
+            // that look like numbers come before "" (issue #141)
+            const dagOptions = new Map([
+                ['', projectDags['']],
+                ...Object.entries(projectDags).filter(([id]) => id !== '')
+            ]);
             const result = await Swal.fire({
                 title: "<?= $module->tt("project_register_select_dag") ?>",
                 input: 'select',
-                inputOptions: projectDags,
-                inputValue: '',
+                inputOptions: dagOptions,
+                didOpen: () => {
+                    Swal.getInput().value = '';
+                },
                 showCancelButton: true
             });
             if (result.isDismissed) {

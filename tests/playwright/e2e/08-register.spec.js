@@ -415,7 +415,7 @@ test.describe('Register and Enroll', () => {
         const prompt = swal(page);
         await expect(prompt.locator('.swal2-title')).toHaveText('Select a Data Access Group');
         const select = prompt.locator('select.swal2-select');
-        await expect(select.locator('option')).toHaveText(['DAG 1', 'DAG 2', 'Unassigned']);
+        await expect(select.locator('option')).toHaveText(['Unassigned', 'DAG 1', 'DAG 2']);
         await select.selectOption({ label: 'DAG 2' });
         await snap(page, 'dag prompt');
         await prompt.locator('button.swal2-confirm').click();
@@ -434,11 +434,8 @@ test.describe('Register and Enroll', () => {
         await snap(page, 'listed on manage in DAG 2');
     });
 
-    // Module bug: src/register.php:424
-    // Expected: the prompt starts on "Unassigned", as register.php:424 asks with inputValue ''.
-    // Actual: SweetAlert ignores the empty inputValue and the first DAG ("DAG 1") is preselected,
-    // so a staff user who just clicks OK enrolls the participant into DAG 1.
-    test.fixme('the DAG prompt starts on Unassigned', async ({ adminPage: page }) => {
+    // Issue #141: SweetAlert ignores an empty inputValue, so the first DAG used to be preselected
+    test('the DAG prompt starts on Unassigned', async ({ adminPage: page }) => {
         await openRegisterPage(page, project.pid);
         await fillForm(page, { firstName: 'Default', lastName: 'Dag', email: uniqueEmail('default.dag') });
         await registerAndEnrollButton(page).click();

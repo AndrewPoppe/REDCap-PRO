@@ -462,11 +462,9 @@ test.describe('Study Staff edge cases', () => {
         expect((await getModuleSettings(adminPage, own.pid)).monitors).toEqual([STAFF.manager]);
     });
 
-    // Module bug: after the save, the page asks for the staff list again; getStaff now refuses
-    // with the string "You must be a manager to view this page.", and manage-users.php:169-171
-    // hands that string to DataTables as the row data. The table shows "Showing 1 to 10 of 40
-    // results": one empty row with a "No Access" select per character of the message.
-    test.fixme('a manager who has just demoted themselves is not shown a table of empty rows', async ({ adminPage, userPage, snap }) => {
+    // Issue #148: after the save, getStaff refuses with a message, which used to become one empty
+    // row per character
+    test('a manager who has just demoted themselves is not shown a table of empty rows', async ({ adminPage, userPage, snap }) => {
         const own = await createTestProject(adminPage, { title: 'Self demotion table', staff: { [STAFF.manager]: ROLE.MANAGER } });
         const page = await userPage(STAFF.manager);
         await openStudyStaff(page, own.pid);
