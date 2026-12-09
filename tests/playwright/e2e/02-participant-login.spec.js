@@ -233,19 +233,26 @@ test.describe('logging in', () => {
         await snap(page, 'back on the survey');
     });
 
-    // Module bug: src/login.php:26-28
-    // Expected: a logged-in participant who opens the login page always gets something to
-    // look at (the survey, or a message).
-    // Actual: only the first visit after logging in redirects to the survey. From the second
-    // visit on, and always after a login without a survey, the response is an empty page
-    // (src/login.php:26-28 returns without output).
-    test.fixme('opening the login page a second time while logged in does not show an empty page', async ({ participantPage: page }) => {
+    test('opening the login page a second time while logged in returns the participant to the survey again', async ({ participantPage: page }) => {
         await loginOnSurvey(page, project.surveyUrl, regular);
         await page.goto(loginUrl());
         await expect(page).toHaveURL(project.surveyUrl);
 
         await page.goto(loginUrl());
-        await expect(page.locator('body')).not.toBeEmpty();
+        await expect(page).toHaveURL(project.surveyUrl);
+        await expect(page.locator('input[name="survey_username"]')).toHaveValue(regular.username);
+    });
+
+    test('opening the login page while logged in without a survey shows the study contact message', async ({ participantPage: page, snap }) => {
+        await page.goto(loginUrl());
+        await attemptLogin(page, regular.username, /** @type {string} */ (regular.password));
+        // An earlier test may have set the study contact, which is shown after the message
+        await expect(page.locator('body')).toContainText('Please contact your study coordinator');
+
+        await page.goto(loginUrl());
+        await expect(page.getByText('Please contact your study coordinator', { exact: false })).toBeVisible();
+        await expect(page.locator('input[name="username"]')).toHaveCount(0);
+        await snap(page, 'logged in, no survey');
     });
 });
 
@@ -478,14 +485,7 @@ test.describe('the "Login Attempts" and "Lockout Duration" system settings', () 
         await snap(page, 'logged in after the lockout');
     });
 
-    // Module bug: src/login.php:156-157
-    // Expected: once a lockout has run out, the participant has the configured number of
-    // attempts again ("Number of consecutive failed login attempts before being locked out").
-    // Actual: the failure counters of the username and of the IP address are only cleared by
-    // a successful login (src/login.php:156-157), never when a lockout expires, so after a
-    // lockout every single failure locks the participant out again at once
-    // (src/classes/LoginHelper.php:51-55 and 121-123).
-    test.fixme('once a lockout has expired the participant has the full number of attempts again', async ({ participantPage: page, adminPage }) => {
+    test('once a lockout has expired the participant has the full number of attempts again', async ({ participantPage: page, adminPage }) => {
         const lockoutSeconds = 2;
         const participant = await createParticipant(adminPage, project.pid);
         await saveModuleSettings(adminPage, null, { 'login-attempts': 2, 'lockout-seconds': lockoutSeconds });
@@ -500,13 +500,7 @@ test.describe('the "Login Attempts" and "Lockout Duration" system settings', () 
         await expectLoginError(page, invalidLogin(1));
     });
 
-    // Module bug: src/classes/LoginHelper.php:129-131
-    // Expected: with "Login Attempts" set to 1, the first failed login from an IP address
-    // locks that address, as the message says.
-    // Actual: the message announces the lockout, but for an address that has never failed
-    // before LoginHelper::incrementFailedIp() takes its else branch (src/classes/LoginHelper.php:129-131),
-    // which never sets lockout_ts: the next login from that address goes through.
-    test.fixme('with one login attempt allowed, the first failure from a new IP address locks that address', async ({ participantPage: page, adminPage }) => {
+    test('with one login attempt allowed, the first failure from a new IP address locks that address', async ({ participantPage: page, adminPage }) => {
         await saveModuleSettings(adminPage, null, { 'login-attempts': 1 });
         await page.goto(project.surveyUrl);
         await attemptLogin(page, `nobody-${unique()}`, 'Wr0ng!Passw0rd');

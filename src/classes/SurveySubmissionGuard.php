@@ -368,11 +368,11 @@ class SurveySubmissionGuard
 
         // Not logged in: the same as redcap_survey_page_top, so that the login (or a new account)
         // leads back to this survey
-        $survey_url = APP_PATH_SURVEY_FULL . "?s=" . rawurlencode($survey_hash);
-        $auth->set_survey_url($survey_url);
+        $auth->set_survey_url($this->module->getSurveyReturnUrl($survey_hash));
         $auth->set_redcap_project_id($this->project_id);
         $auth->set_data_access_group_id(null);
-        \Session::savecookie($this->module->APPTITLE . "_survey_url", $survey_url, 0, true);
+        // Only the survey itself: the rest of the query string, such as pre-fill values, stays in the session
+        \Session::savecookie($this->module->APPTITLE . "_survey_url", APP_PATH_SURVEY_FULL . "?s=" . rawurlencode($survey_hash), 0, true);
         $auth->set_survey_active_state(true);
         $this->module->redirectAfterHook($this->module->getUrl("src/login.php", true) . "&s=" . rawurlencode($survey_hash));
     }

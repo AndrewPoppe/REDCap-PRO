@@ -169,9 +169,8 @@ class LoginHelperTest extends RedcapProTestCase
         $this->assertNull($this->login->getUsernameLockoutDuration($p['id']));
     }
 
-    public function testFailureAfterAnExpiredUsernameLockoutLocksAgainAtOnce()
+    public function testFailureAfterAnExpiredUsernameLockoutStartsTheCountAgain()
     {
-        // Lockout expiry does not reset the counter; only a successful login does (src/login.php:156-157).
         $this->configureLockout(3);
         $p = $this->createParticipant();
         $this->failLogins($p, 3);
@@ -179,8 +178,63 @@ class LoginHelperTest extends RedcapProTestCase
 
         $this->failLogins($p, 1);
 
-        $this->assertSame('4', $this->getLogParameter($p['id'], 'failed_attempts'));
+        $this->assertSame('1', $this->getLogParameter($p['id'], 'failed_attempts'));
+        $this->assertNull($this->login->getUsernameLockoutDuration($p['id']));
+        $this->assertSame(1, (int) $this->login->checkAttempts($p['id'], self::OTHER_IP));
+    }
+
+    public function testParticipantIsLockedOutAgainAfterTheFullNumberOfAttempts()
+    {
+        $this->configureLockout(2);
+        $p = $this->createParticipant();
+        $this->failLogins($p, 2);
+        $this->setLogParameter($p['id'], 'lockout_ts', (string) (time() - 1));
+
+        $this->failLogins($p, 2);
+
         $this->assertLockedOutFor(self::DEFAULT_LOCKOUT_SECONDS, $this->login->getUsernameLockoutDuration($p['id']));
+        $this->assertSame('2', $this->getLogParameter($p['id'], 'failed_attempts'));
+    }
+
+    public function testRaisingTheLimitAfterALockoutStillGivesTheFullNumberOfAttempts()
+    {
+        $this->configureLockout(2);
+        $p = $this->createParticipant();
+        $this->failLogins($p, 2);
+        $this->setLogParameter($p['id'], 'lockout_ts', (string) (time() - 1));
+        $this->failFromIp(self::IP, 2);
+        $this->expireIpLockout(self::IP);
+        $this->configureLockout(5);
+
+        $this->failLogins($p, 1);
+        $this->failFromIp(self::IP, 1);
+
+        $this->assertSame(1, (int) $this->login->checkAttempts($p['id'], self::IP));
+    }
+
+    public function testLoweringTheLimitWithoutALockoutDoesNotStartTheCountAgain()
+    {
+        $this->configureLockout(5);
+        $p = $this->createParticipant();
+        $this->failLogins($p, 2);
+        $this->failFromIp(self::IP, 2);
+        $this->configureLockout(2);
+
+        $this->failLogins($p, 1);
+        $this->failFromIp(self::IP, 1);
+
+        $this->assertLockedOutFor(self::DEFAULT_LOCKOUT_SECONDS, $this->login->getUsernameLockoutDuration($p['id']));
+        $this->assertNotFalse($this->login->checkIpLockedOut(self::IP));
+    }
+
+    public function testLockoutOfZeroSecondsDoesNotLockTheUsernameOut()
+    {
+        $this->configureLockout(1, 0);
+        $p = $this->createParticipant();
+
+        $this->failLogins($p, 1);
+
+        $this->assertNull($this->login->getUsernameLockoutDuration($p['id']));
     }
 
     public function testResetFailedLoginStartsTheCountAgain()
@@ -269,15 +323,38 @@ class LoginHelperTest extends RedcapProTestCase
     {
         $this->configureLockout(2);
         $this->failFromIp(self::IP, 2);
-
-        $lockouts                    = json_decode($this->module->getSystemSetting('ip_lockouts'), true);
-        $lockouts[self::IP]['lockout_ts'] = time() - 1;
-        $this->module->setSystemSetting('ip_lockouts', json_encode($lockouts));
+        $this->expireIpLockout(self::IP);
 
         $this->assertFalse($this->login->checkIpLockedOut(self::IP));
-        // As for usernames, the counter is kept, so the next failure locks the IP again.
-        $this->failFromIp(self::IP, 1);
+    }
+
+    public function testFailureAfterAnExpiredIpLockoutStartsTheCountAgain()
+    {
+        $this->configureLockout(2);
+        $this->failFromIp(self::IP, 2);
+        $this->expireIpLockout(self::IP);
+
+        $this->assertSame([ 1 ], $this->failFromIp(self::IP, 1));
+        $this->assertFalse($this->login->checkIpLockedOut(self::IP));
+
+        $this->assertSame([ 2 ], $this->failFromIp(self::IP, 1));
         $this->assertNotFalse($this->login->checkIpLockedOut(self::IP));
+    }
+
+    public function testLockoutOfZeroSecondsDoesNotLockTheIpOut()
+    {
+        $this->configureLockout(1, 0);
+
+        $this->failFromIp(self::IP, 1);
+
+        $this->assertFalse($this->login->checkIpLockedOut(self::IP));
+    }
+
+    private function expireIpLockout(string $ip) : void
+    {
+        $lockouts                   = json_decode($this->module->getSystemSetting('ip_lockouts'), true);
+        $lockouts[$ip]['lockout_ts'] = time() - 1;
+        $this->module->setSystemSetting('ip_lockouts', json_encode($lockouts));
     }
 
     public function testResetFailedIpLiftsTheLockoutAndTheCount()
@@ -302,13 +379,6 @@ class LoginHelperTest extends RedcapProTestCase
 
     public function testSingleAllowedAttemptLocksTheIpOnTheFirstFailure()
     {
-        $this->markTestIncomplete(
-            'Module bug: with login-attempts = 1 the first failed attempt from an IP should lock it out (the login '
-            . 'page already shows the lockout message, src/login.php:93-101), but incrementFailedIp() skips the '
-            . 'lockout check when it creates the counter, so the IP is only locked on its second failure; '
-            . 'src/classes/LoginHelper.php:119-130'
-        );
-
         $this->configureLockout(1);
 
         $this->failFromIp(self::IP, 1);

@@ -200,12 +200,7 @@ test.describe('login is required', () => {
         expect(log.some((entry) => entry.action.includes('REDCapPRO Survey Accessed'))).toBe(false);
     });
 
-    // Module bug: REDCapPRO.php:574
-    // Expected: values that pre-fill a public survey through its URL are still there after
-    // the participant has logged in.
-    // Actual: only the s parameter survives the detour through the login page
-    // (REDCapPRO.php:574 stores "?s=" . $survey_hash as the survey to return to).
-    test.fixme('pre-filled values in the survey URL survive the login', async ({ participantPage: page }) => {
+    test('pre-filled values in the survey URL survive the login', async ({ participantPage: page }) => {
         const url = `${project.surveyUrl}&favorite_color=prefilled`;
         await page.goto(url);
         await submitLogin(page, alpha.username, /** @type {string} */ (alpha.password));
@@ -498,8 +493,8 @@ test.describe('multi-page survey and Save & Return', () => {
         await snap(later, 'login after the return code');
         await submitLogin(later, bravo.username, /** @type {string} */ (bravo.password));
 
-        // Only the survey hash survives the login (REDCapPRO.php:574), so REDCap asks for the
-        // return code a second time
+        // Module bug (issue #138): the return code is posted to the survey, and the login only
+        // keeps the survey URL, so REDCap asks for the return code a second time
         await expect(later.locator('input[name="__code"]')).toBeVisible();
         await later.locator('input[name="__code"]').fill(code);
         await later.getByRole('button', { name: 'Submit' }).click();
@@ -616,6 +611,10 @@ test.describe('without a REDCap-PRO session', () => {
         await loginOnSurvey(page, project.surveyUrl, alpha);
         const color = unique('after-logout');
         await page.locator('input[name="favorite_color"]').fill(color);
+        // The page's session check (src/rcpro_base.js) would leave the survey within a second of
+        // the logout, racing the click below. This test is about what the server does with the
+        // submission, so the check is stopped from leaving the page.
+        await page.evaluate(() => { /** @type {any} */ (window).rcpro.logout = () => {}; });
 
         const other = await page.context().newPage();
         await other.goto(moduleUrl('src/logout', { pid: project.pid, noAuth: true, params: { cancelPopup: 'true' } }));

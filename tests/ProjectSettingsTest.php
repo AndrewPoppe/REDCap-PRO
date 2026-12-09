@@ -176,22 +176,12 @@ class ProjectSettingsTest extends RedcapProTestCase
         }
         $cases['password length: 0']      = [ 'getPasswordLength', 'password-length', '0', 8 ];
         $cases['login attempts: 0']       = [ 'getLoginAttempts', 'login-attempts', '0', 3 ];
+        // The lockout is a number of seconds, and 0 is a valid one, so it comes back as an int
+        $cases['lockout seconds: set']    = [ 'getLockoutDurationSeconds', 'lockout-seconds', '60', 60 ];
+        $cases['lockout seconds: 0']      = [ 'getLockoutDurationSeconds', 'lockout-seconds', '0', 0 ];
         // validateSettings() does not allow these, so they are not clamped here
         $cases['password length below 8'] = [ 'getPasswordLength', 'password-length', '5', '5' ];
         return $cases;
-    }
-
-    public function testLockoutOfZeroSecondsIsKept()
-    {
-        $this->markTestIncomplete(
-            'Module bug: validateSettings() accepts a lockout of 0 seconds ("The minimum lockout duration is 0 seconds."), '
-            . 'but getLockoutDurationSeconds() treats "0" as unset and returns the default 300 '
-            . '(src/classes/ProjectSettings.php:86-94).'
-        );
-
-        $this->module->setSystemSetting('lockout-seconds', '0');
-
-        $this->assertEquals(0, $this->settings->getLockoutDurationSeconds());
     }
 
     // --- E-mail and language files ---

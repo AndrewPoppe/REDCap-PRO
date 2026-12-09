@@ -179,11 +179,6 @@ class AuthTest extends RedcapProTestCase
 
     public function testSettingTheSurveyActiveStateToFalseDeactivatesTheLink()
     {
-        $this->markTestIncomplete(
-            'Module bug: after set_survey_active_state(false), is_survey_link_active() should be false but is true, '
-            . 'because it only checks isset() (src/classes/Auth.php:171-174). The module itself only ever passes TRUE.'
-        );
-
         $this->auth->set_survey_active_state(true);
 
         $this->auth->set_survey_active_state(false);

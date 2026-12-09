@@ -3,19 +3,14 @@ namespace YaleREDCap\REDCapPRO;
 
 /** @var REDCapPRO $module */
 
-// Initialize the session
+// End the REDCapPRO session only. Auth::init() would also log out any REDCap user in this
+// browser, and this page is opened when a REDCap user logs in while a survey is open (issue #127)
 $auth = new Auth($module->APPTITLE);
-$auth->init();
+$auth->end_redcappro_session();
 
 // Language Helper
 $language = new Language($module);
 $language->handleLanguageChangeRequest();
-
-// Destroy the session.
-$auth->destroySession();
-
-// Unset all of the session variables
-session_unset();
 
 // Whether to cancel showing the popup
 $cancelPopup = $_GET['cancelPopup'];
