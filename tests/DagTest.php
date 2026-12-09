@@ -55,6 +55,19 @@ class DagTest extends RedcapProTestCase
         $this->assertSame($expected, DAG::parseDagId($value));
     }
 
+    public function testEachDagIsLookedUpOncePerHelper()
+    {
+        // getParticipants() asks for every participant's DAG name
+        $pid   = $this->createRedcapProject();
+        $dagId = $this->createDag($pid, 'Site North');
+        $this->assertSame('Site North', $this->dag->getDagName($dagId));
+
+        $this->module->query("UPDATE redcap_data_access_groups SET group_name = 'Renamed' WHERE group_id = ?", [ $dagId ]);
+
+        $this->assertSame('Site North', $this->dag->getDagName($dagId));
+        $this->assertSame('Renamed', (new DAG($this->module))->getDagName($dagId));
+    }
+
     public static function notADag() : array
     {
         return [

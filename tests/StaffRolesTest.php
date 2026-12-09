@@ -117,6 +117,32 @@ class StaffRolesTest extends RedcapProTestCase
         $this->assertSame(3, $this->module->getUserRole('RCPRO_UNIT_STAFF'));
     }
 
+    public function testRolesOfSeveralUsersAreLookedUpTogether()
+    {
+        // The staff table and the staff form look up every project user at once
+        $this->assignRole('rcpro_unit_m', 3, $this->pid);
+        $this->assignRole('rcpro_unit_u', 2, $this->pid);
+        $this->assignRole('rcpro_unit_x', 1, $this->pid);
+
+        $this->assertSame(
+            [ 'RCPRO_UNIT_M' => 3, 'rcpro_unit_u' => 2, 'rcpro_unit_x' => 1, 'rcpro_unit_none' => 0, '' => 0 ],
+            $this->module->getUserRoles([ 'RCPRO_UNIT_M', 'rcpro_unit_u', 'rcpro_unit_x', 'rcpro_unit_none', '' ])
+        );
+    }
+
+    public function testSeveralSuperUsersAreManagersEvenOutsideAProject()
+    {
+        // The staff lists are only read for a user who is not a superuser
+        $this->createRedcapUser('rcpro_unit_admin', true);
+        $this->createRedcapUser('rcpro_unit_admin2', true);
+        $_GET = [];
+
+        $this->assertSame(
+            [ 'rcpro_unit_admin' => 3, 'rcpro_unit_admin2' => 3 ],
+            $this->module->getUserRoles([ 'rcpro_unit_admin', 'rcpro_unit_admin2' ])
+        );
+    }
+
     public function testChangeUserRoleStoresTheLowerCaseNameAndReplacesAnyOtherCase()
     {
         $this->assignRole('RCPro_Unit_Staff', 1, $this->pid);

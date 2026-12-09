@@ -43,12 +43,15 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
     $module->logForm("Submitted Manage Staff Form", $_POST);
 
     try {
-        foreach ( $module->getProjectUsers() as $user ) {
+        // Read before any change: changing one user's role leaves the others' roles alone
+        $projectUsers = $module->getProjectUsers();
+        $oldRoles     = $module->getUserRoles(array_column($projectUsers, "username"));
+        foreach ( $projectUsers as $user ) {
             $username = $user["username"];
             parse_str($username, $username_temp);
             $username_clean = array_key_first($username_temp);
             $newRole        = strval($_POST["role_select_{$username_clean}"]);
-            $oldRole        = strval($module->getUserRole($username));
+            $oldRole        = strval($oldRoles[(string) $username]);
             if ( isset($newRole) && $newRole !== '' && $newRole !== $oldRole ) {
                 $module->changeUserRole($username, $oldRole, $newRole);
             }
