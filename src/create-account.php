@@ -38,6 +38,13 @@ if ( !$auth->is_survey_url_set() || empty($project_id) ) {
 // Project Settings
 $settings = new ProjectSettings($module);
 
+// Self-registration must be allowed in the system and in this project: the setting does not
+// only hide the link on the login page (GHSA-fwpv-wrwj-j3wr)
+if ( !$settings->shouldAllowSelfRegistration((int) $project_id) ) {
+    echo $module->tt("create_account_error");
+    return;
+}
+
 // Processing form data when form is submitted
 if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
 
@@ -96,8 +103,12 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
                 $module->sendNewParticipantEmail($rcpro_username, $email, $fname, $lname, $auth->get_survey_hash());
             }
 
-            // Enroll the user in the project if that setting is enabled
-            if ( $settings->shouldEnrollUponRegistration((int) $project_id) ) {
+            // Enroll the user in the project if that setting is enabled. Deactivated participants
+            // are not enrolled in new projects, as on the survey page (GHSA-74v2-vgww-4gf5)
+            if (
+                $settings->shouldEnrollUponRegistration((int) $project_id)
+                && $participantHelper->isParticipantActive($rcpro_participant_id)
+            ) {
                 $data_access_group = $auth->get_data_access_group_id();
                 $projectHelper     = new ProjectHelper($module);
                 $projectHelper->enrollParticipant($rcpro_participant_id, $project_id, $data_access_group, $rcpro_username);
