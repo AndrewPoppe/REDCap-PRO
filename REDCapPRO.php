@@ -1405,40 +1405,67 @@ class REDCapPRO extends AbstractExternalModule
      */
     public function getUserRole(string $username)
     {
-        if ( empty($username) ) {
-            return 0;
-        }
+        return $this->getUserRoles([ $username ])[$username];
+    }
 
-        try {
-            if ( $this->framework->getUser($username)->isSuperUser() ) {
-                return 3;
-            }
-        } catch ( \Throwable $e ) {
-            // No redcap_user_information row (e.g., a user added to the project
-            // who has never logged in) - fall through to the project settings
-        }
-        // FIX: PHP 8 fix
-        $managers = $this->framework->getProjectSetting("managers") ?? array( '' );
-        $users    = $this->framework->getProjectSetting("users") ?? array( '' );
-        $monitors = $this->framework->getProjectSetting("monitors") ?? array( '' );
-
-        $result = 0;
-
-        // REDCap usernames are not case-sensitive, and the staff list stores them in lower case (issue #144)
-        $hasRole = function ($list) use ($username) : bool {
-            return in_array(strtolower($username), array_map(function ($user) {
-                return strtolower((string) $user);
-            }, (array) $list), true);
+    /**
+     * Gets the REDCapPRO role of each of the given REDCap users in the current project
+     *
+     * The staff lists are read once, so a table of users costs one superuser check per user
+     * instead of several queries each.
+     *
+     * @param string[] $usernames
+     * @return array<string, int> role by username, as given (3=admin/manager, 2=user, 1=monitor, 0=none)
+     */
+    public function getUserRoles(array $usernames) : array
+    {
+        // Read only when a user is not a superuser: outside a project there are no lists to read
+        $lists = null;
+        $readLists = function () : array {
+            // REDCap usernames are not case-sensitive, and the staff list stores them in lower case (issue #144)
+            $lower = function ($list) : array {
+                return array_flip(array_map(function ($user) {
+                    return strtolower((string) $user);
+                }, (array) $list));
+            };
+            // FIX: PHP 8 fix
+            return [
+                $lower($this->framework->getProjectSetting("managers") ?? array( '' )),
+                $lower($this->framework->getProjectSetting("users") ?? array( '' )),
+                $lower($this->framework->getProjectSetting("monitors") ?? array( '' )),
+            ];
         };
-        if ( $hasRole($managers) ) {
-            $result = 3;
-        } elseif ( $hasRole($users) ) {
-            $result = 2;
-        } elseif ( $hasRole($monitors) ) {
-            $result = 1;
-        }
 
-        return $result;
+        $roles = [];
+        foreach ( $usernames as $username ) {
+            $username = (string) $username;
+            if ( empty($username) ) {
+                $roles[$username] = 0;
+                continue;
+            }
+            try {
+                if ( $this->framework->getUser($username)->isSuperUser() ) {
+                    $roles[$username] = 3;
+                    continue;
+                }
+            } catch ( \Throwable $e ) {
+                // No redcap_user_information row (e.g., a user added to the project
+                // who has never logged in) - fall through to the project settings
+            }
+            $lists ??= $readLists();
+            [ $managers, $users, $monitors ] = $lists;
+            $key = strtolower($username);
+            if ( isset($managers[$key]) ) {
+                $roles[$username] = 3;
+            } elseif ( isset($users[$key]) ) {
+                $roles[$username] = 2;
+            } elseif ( isset($monitors[$key]) ) {
+                $roles[$username] = 1;
+            } else {
+                $roles[$username] = 0;
+            }
+        }
+        return $roles;
     }
 
 

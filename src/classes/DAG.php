@@ -144,17 +144,22 @@ class DAG
         return $dags;
     }
 
+    /** @var array<int, string|null> DAG names already looked up, by group id */
+    private array $dagNames = [];
+
     public function getDagName($dag_id)
     {
-        if ( empty((int) $dag_id) ) {
+        $dag_id = (int) $dag_id;
+        if ( empty($dag_id) ) {
             return null;
         }
-        $sql = "SELECT group_name FROM redcap_data_access_groups WHERE group_id = ?";
-        $q   = $this->module->framework->query($sql, [ $dag_id ]);
-        if ( $q->num_rows === 0 ) {
-            return null;
+        // The participant table asks once per participant; a project has only a few DAGs
+        if ( !array_key_exists($dag_id, $this->dagNames) ) {
+            $sql = "SELECT group_name FROM redcap_data_access_groups WHERE group_id = ?";
+            $q   = $this->module->framework->query($sql, [ $dag_id ]);
+            $this->dagNames[$dag_id] = $q->num_rows === 0 ? null : $q->fetch_assoc()['group_name'];
         }
-        return $q->fetch_assoc()['group_name'];
+        return $this->dagNames[$dag_id];
     }
 
     /**

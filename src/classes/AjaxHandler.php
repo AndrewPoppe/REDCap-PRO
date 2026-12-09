@@ -599,13 +599,15 @@ class AjaxHandler
         if ( $role < 3 ) {
             throw new REDCapProException("You must be a manager to view this page.");
         }
-        $users = [];
-        foreach ( $this->module->getProjectUsers() as $user ) {
+        $users        = [];
+        $projectUsers = $this->module->getProjectUsers();
+        $roles        = $this->module->getUserRoles(array_column($projectUsers, "username"));
+        foreach ( $projectUsers as $user ) {
             $users[] = [
                 "username" => $user["username"],
                 "fullname" => $user["fullname"],
                 "email"    => $user["email"],
-                "role"     => $this->module->getUserRole($user["username"])
+                "role"     => $roles[(string) $user["username"]]
             ];
         }
         return $this->module->framework->escape($users);
