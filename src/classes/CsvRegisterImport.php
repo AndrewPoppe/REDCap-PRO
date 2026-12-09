@@ -63,14 +63,18 @@ class CsvRegisterImport
             $email = trim($this->module->framework->escape($row[$this->indices['emailIndex']]));
             $this->checkEmail($email);
 
+            $enroll = false;
             if ( $this->indices['enrollIndex'] !== false ) {
                 $enroll = trim($this->module->framework->escape($row[$this->indices['enrollIndex']])) === 'Y';
             }
 
+            $dag = null;
             if ( $enroll && $this->indices['dagIndex'] !== false ) {
                 $this->hasDags = true;
                 $dag           = (int) trim($this->module->framework->escape($row[$this->indices['dagIndex']]));
                 $this->checkDag($dag);
+            } elseif ( $enroll ) {
+                $dag = $this->importerDag() ?: null;
             }
 
             if ( !$this->rowValid ) {
@@ -80,7 +84,7 @@ class CsvRegisterImport
                     'fname'  => $fname,
                     'lname'  => $lname,
                     'email'  => $email,
-                    'enroll' => $enroll ?? false,
+                    'enroll' => $enroll,
                     'dag'    => $dag === 0 ? '[No Assignment]' : $dag
                 ];
             }
@@ -110,6 +114,24 @@ class CsvRegisterImport
         $this->emails[] = $email;
     }
 
+    /**
+     * The DAG a participant is enrolled in when the file has no dag column: the importer's own
+     * DAG, as on the Enroll form (0 if the importer is in no DAG)
+     *
+     * @return int
+     */
+    private function importerDag() : int
+    {
+        $dagHelper = new DAG($this->module);
+        $userDag   = $dagHelper->getCurrentDag($this->module->safeGetUsername(), $this->project_id);
+        if ( empty($userDag) ) {
+            return 0;
+        }
+        // Show the DAG in the confirmation table
+        $this->hasDags = true;
+        return (int) $userDag;
+    }
+
     private function checkDag(int $dag) : void
     {
         $dagHelper  = new DAG($this->module);
@@ -137,7 +159,7 @@ class CsvRegisterImport
                 $this->module->sendNewParticipantEmail($rcpro_username, $row['email'], $row['fname'], $row['lname']);
                 if ( $row['enroll'] ) {
                     $rcpro_participant_id = $participantHelper->getParticipantIdFromUsername($rcpro_username);
-                    $dagId                = $row['dag'] === '[No Assignment]' ? null : (int) $row['dag'];
+                    $dagId                = empty($row['dag']) || $row['dag'] === '[No Assignment]' ? null : (int) $row['dag'];
                     $projectHelper        = new ProjectHelper($this->module);
                     $result               = $projectHelper->enrollParticipant($rcpro_participant_id, $this->project_id, $dagId, $rcpro_username);
                     if ( !$result || $result === -1 ) {
@@ -162,6 +184,9 @@ class CsvRegisterImport
 
     public function getUpdateTable()
     {
+        if ( $this->hasDags && empty($this->dags) ) {
+            $this->dags = (new DAG($this->module))->getProjectDags();
+        }
         $html = '<div class="modal fade">
         <div class="modal-lg modal-dialog modal-dialog-scrollable">
             <div class="modal-content">

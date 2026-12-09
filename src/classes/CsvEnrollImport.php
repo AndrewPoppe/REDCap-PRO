@@ -82,6 +82,8 @@ class CsvEnrollImport
                 $this->hasDags = true;
                 $dag           = (int) trim($this->module->framework->escape($row[$this->indices['dagIndex']]));
                 $this->checkDag($dag);
+            } else {
+                $dag = $this->importerDag() ?: null;
             }
 
             if ( !$this->rowValid ) {
@@ -139,6 +141,24 @@ class CsvEnrollImport
         $this->usernames[] = $username;
     }
 
+    /**
+     * The DAG a participant is enrolled in when the file has no dag column: the importer's own
+     * DAG, as on the Enroll form (0 if the importer is in no DAG)
+     *
+     * @return int
+     */
+    private function importerDag() : int
+    {
+        $dagHelper = new DAG($this->module);
+        $userDag   = $dagHelper->getCurrentDag($this->module->safeGetUsername(), $this->project_id);
+        if ( empty($userDag) ) {
+            return 0;
+        }
+        // Show the DAG in the confirmation table
+        $this->hasDags = true;
+        return (int) $userDag;
+    }
+
     private function checkDag(int $dag) : void
     {
         $dagHelper  = new DAG($this->module);
@@ -166,7 +186,7 @@ class CsvEnrollImport
                 $rcpro_participant_id = $rcpro_participant['log_id'];
                 $rcpro_username       = $rcpro_participant['rcpro_username'];
 
-                $dagId         = $row['dag'] === '[No Assignment]' ? null : (int) $row['dag'];
+                $dagId         = empty($row['dag']) || $row['dag'] === '[No Assignment]' ? null : (int) $row['dag'];
                 $projectHelper = new ProjectHelper($this->module);
                 $result        = $projectHelper->enrollParticipant($rcpro_participant_id, $this->project_id, $dagId, $rcpro_username);
                 if ( !$result || $result === -1 ) {
@@ -191,6 +211,9 @@ class CsvEnrollImport
 
     public function getUpdateTable()
     {
+        if ( $this->hasDags && empty($this->dags) ) {
+            $this->dags = (new DAG($this->module))->getProjectDags();
+        }
         $html = '<div class="modal fade">
         <div class="modal-lg modal-dialog modal-dialog-scrollable">
             <div class="modal-content">

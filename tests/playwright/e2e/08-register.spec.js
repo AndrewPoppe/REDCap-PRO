@@ -496,6 +496,38 @@ test.describe('Register and Enroll', () => {
         await snap(page, 'listed on manage in DAG 1');
     });
 
+    test('staff in a DAG cannot register and enroll into another DAG, or into none, with a crafted request', async ({ userPage, adminPage, mail }) => {
+        // As on the Enroll page (GHSA-g862-pv95-2rgw, GHSA-m2pq-vp37-qp4w)
+        const page = await userPage('bob');
+        await page.goto(versionUrl(`index.php?pid=${project.pid}`));
+        for (const dag of [String(project.dags.dag_2), '']) {
+            const email = uniqueEmail('crafted.by.bob');
+            const since = Date.now();
+            await page.request.post(moduleUrl('src/register', { pid: project.pid }), {
+                multipart: {
+                    REDCapPRO_FName: 'Crafted',
+                    REDCapPRO_LName: 'Bybob',
+                    REDCapPRO_Email: email,
+                    action: 'register_and_enroll',
+                    dag,
+                    redcap_csrf_token: await csrfToken(page),
+                },
+            });
+            await mail.expectNoEmail({ to: email, since }, 2000);
+            await expect(await enrollSearch(adminPage, project.pid, email), `dag "${dag}"`).toHaveText('No Participants Found');
+        }
+    });
+
+    test('staff in a DAG can still register a participant without enrolling them', async ({ userPage, mail }) => {
+        const page = await userPage('bob');
+        const email = uniqueEmail('register.only.by.bob');
+        await openRegisterPage(page, project.pid);
+        await fillForm(page, { firstName: 'Reggie', lastName: 'Only', email });
+        await registerButton(page).click();
+        await expect(swal(page).locator('.swal2-title')).toHaveText('Participant Registered');
+        await mail.waitForEmail({ to: email, subject: SUBJECT.ACCOUNT });
+    });
+
     test('in a project without DAGs nobody is asked and the result has no DAG line', async ({ adminPage: page, mail, snap }) => {
         const email = uniqueEmail('enroll.no.dags');
         const since = Date.now();

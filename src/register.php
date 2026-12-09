@@ -110,6 +110,13 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
         $dag_err   = $module->tt("project_register_dag_error");
         $any_error = true;
     }
+    // A user who is in a DAG can only enroll participants in that DAG, as on the Enroll page
+    // (GHSA-g862-pv95-2rgw, GHSA-m2pq-vp37-qp4w). "Register" alone enrolls nobody.
+    $user_dag = $dagHelper->getCurrentDag($redcap_username, $project_id);
+    if ( filter_input(INPUT_POST, "action") !== "register" && !empty($user_dag) && (string) $dag !== (string) $user_dag ) {
+        $dag_err   = $module->tt("project_register_dag_error");
+        $any_error = true;
+    }
 
     // Check for input errors before inserting in database
     if ( !$any_error ) {

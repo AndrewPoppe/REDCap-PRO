@@ -328,15 +328,28 @@ class CsvEnrollImportTest extends RedcapProTestCase
 
     public function testParticipantEnrolledWithoutADagHasNoDag()
     {
-        $this->markTestIncomplete(
-            'Module bug: without a dag column the row\'s dag is null, and import() turns it into DAG 0 with (int) '
-            . '(CsvEnrollImport.php:166), so the LINK row stores project_dag "0" instead of no DAG like the Enroll form does.'
-        );
         $participant = $this->createParticipant();
         $this->validate("username\n{$participant['username']}")->import();
 
         $projectHelper = new ProjectHelper($this->module);
         $linkId        = (int) $projectHelper->getLinkId($participant['id'], (int) $projectHelper->getProjectIdFromPID($this->pid));
         $this->assertNull($this->getLogParameter($linkId, 'project_dag'));
+    }
+
+    public function testStaffInADagImportingWithoutADagColumnEnrollIntoTheirOwnDag()
+    {
+        // As on the Enroll form (GHSA-g862-pv95-2rgw)
+        $dag = $this->createDag($this->pid, 'DAG One');
+        $this->addProjectUser($this->pid, 'rcpro_unit_staff', $dag);
+        $participant = $this->createParticipant();
+
+        $import = $this->validate("email\n{$participant['email']}");
+        $this->assertSame([], $import->errorMessages);
+        $this->assertSame($dag, (int) $import->cleanContents[0]['dag']);
+        $this->assertTrue($import->import());
+
+        $projectHelper = new ProjectHelper($this->module);
+        $linkId        = (int) $projectHelper->getLinkId($participant['id'], (int) $projectHelper->getProjectIdFromPID($this->pid));
+        $this->assertSame((string) $dag, $this->getLogParameter($linkId, 'project_dag'));
     }
 }

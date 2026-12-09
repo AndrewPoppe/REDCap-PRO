@@ -315,10 +315,6 @@ class CsvRegisterImportTest extends RedcapProTestCase
 
     public function testParticipantEnrolledWithoutADagHasNoDag()
     {
-        $this->markTestIncomplete(
-            'Module bug: without a dag column the row\'s dag is null, and import() turns it into DAG 0 with (int) '
-            . '(CsvRegisterImport.php:140), so the LINK row stores project_dag "0" instead of no DAG like a manual enrollment.'
-        );
         $email = $this->newEmail();
         $this->validate("fname,lname,email,enroll\nAda,Lovelace,{$email},Y")->import();
 
@@ -337,5 +333,31 @@ class CsvRegisterImportTest extends RedcapProTestCase
         $logs = $this->findLogs('Imported Participants from CSV', [ 'data' ]);
         $this->assertCount(1, $logs);
         $this->assertSame($import->cleanContents, json_decode($logs[0]['data'], true));
+    }
+
+    public function testStaffInADagImportingWithoutADagColumnEnrollIntoTheirOwnDag()
+    {
+        // As on the Enroll form (GHSA-g862-pv95-2rgw)
+        $dag = $this->createDag($this->pid, 'DAG One');
+        $this->addProjectUser($this->pid, 'rcpro_unit_staff', $dag);
+        $email = $this->newEmail();
+
+        $import = $this->validate("fname,lname,email,enroll\nAda,Lovelace,{$email},Y");
+        $this->assertSame([], $import->errorMessages);
+        $this->assertTrue($import->import());
+
+        $participantId = (int) (new ParticipantHelper($this->module))->getParticipantIdFromEmail($email);
+        $projectHelper = new ProjectHelper($this->module);
+        $linkId        = (int) $projectHelper->getLinkId($participantId, (int) $projectHelper->getProjectIdFromPID($this->pid));
+        $this->assertSame((string) $dag, $this->getLogParameter($linkId, 'project_dag'));
+    }
+
+    public function testRowsThatAreNotEnrolledGetNoDag()
+    {
+        $dag = $this->createDag($this->pid, 'DAG One');
+        $this->addProjectUser($this->pid, 'rcpro_unit_staff', $dag);
+        $import = $this->validate("fname,lname,email,enroll\nAda,Lovelace,{$this->newEmail()},");
+        $this->assertNull($import->cleanContents[0]['dag']);
+        $this->assertFalse($import->cleanContents[0]['enroll']);
     }
 }
