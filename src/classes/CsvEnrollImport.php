@@ -29,12 +29,7 @@ class CsvEnrollImport
 
     public function parseCsvString()
     {
-        $lineEnding = strpos($this->csvString, "\r\n") !== false ? "\r\n" : "\n";
-        $data       = str_getcsv($this->csvString, $lineEnding, "\"", "\\");
-        foreach ( $data as &$row ) {
-            $row = str_getcsv($row, ',', "\"", "\\");
-        }
-        $this->csvContents = $data;
+        $this->csvContents = CsvParser::parse($this->csvString);
     }
 
     public function contentsValid() : bool
@@ -76,6 +71,12 @@ class CsvEnrollImport
             if ( empty($username) && empty($email) ) {
                 $this->rowValid = true;
                 continue;
+            }
+
+            if ( $this->rowValid && $this->isEnrolled($username) ) {
+                // As the API (APIParticipantEnroll)
+                $this->errorMessages[] = "Participant already enrolled in project: $username";
+                $this->rowValid        = false;
             }
 
             if ( $this->indices['dagIndex'] !== false ) {
@@ -139,6 +140,24 @@ class CsvEnrollImport
             $this->rowValid        = false;
         }
         $this->usernames[] = $username;
+    }
+
+    /**
+     * Whether the participant is enrolled in this project already
+     *
+     * @param string $username REDCapPRO username
+     *
+     * @return bool
+     */
+    private function isEnrolled(string $username) : bool
+    {
+        $participantHelper    = new ParticipantHelper($this->module);
+        $rcpro_participant_id = $participantHelper->getParticipantIdFromUsername($username);
+        $rcpro_project_id     = (new ProjectHelper($this->module))->getProjectIdFromPID($this->project_id);
+        if ( empty($rcpro_participant_id) || empty($rcpro_project_id) ) {
+            return false;
+        }
+        return (bool) $participantHelper->enrolledInProject((int) $rcpro_participant_id, (int) $rcpro_project_id);
     }
 
     /**

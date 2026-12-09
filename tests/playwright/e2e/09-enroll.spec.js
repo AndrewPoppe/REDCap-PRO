@@ -662,19 +662,27 @@ test.describe('CSV import', () => {
         await expect((await manageRow(page, participant)).locator('td').last()).toHaveText('DAG 1');
     });
 
-    // Module bug: src/classes/CsvEnrollImport.php:172-179
-    // Expected: a file with a participant who is already enrolled is reported as an error (at the
-    // preview, or after Confirm). Actual: the preview accepts the row; import() logs "Error enrolling
-    // participant via CSV" and returns result false (src/classes/CsvEnrollImport.php:172-179), but
-    // RCPRO.confirmImport() only looks at the status (src/enroll.php:335) and shows "Successfully
-    // enrolled participants".
-    test.fixme('a file with a participant who is already enrolled does not claim success', async ({ userPage, adminPage }) => {
+    test('a file with a participant who is already enrolled is rejected at the preview', async ({ userPage, adminPage }) => {
         const participant = await registerParticipant(adminPage, project.pid, { enroll: true, dag: 'DAG 2' });
         const page = await userPage(STAFF.user);
         await openEnrollPage(page);
+        expect(await importErrors(page, `email,dag\n${participant.email},${project.dags.dag_1}\n`)).toEqual([
+            `Participant already enrolled in project: ${participant.username}`,
+            'There were no valid rows in the import file',
+        ]);
+        await expect((await manageRow(page, participant)).locator('select.dag_select option:checked')).toHaveText('DAG 2');
+    });
+
+    test('a participant enrolled after the preview is not enrolled again, and the page does not claim success', async ({ userPage, adminPage }) => {
+        const participant = await registerParticipant(adminPage, project.pid);
+        const page = await userPage(STAFF.user);
+        await openEnrollPage(page);
         await chooseCsv(page, `email,dag\n${participant.email},${project.dags.dag_1}\n`);
+        await expect(previewDialog(page)).toBeVisible();
+        await enrollParticipant(adminPage, project.pid, participant.email, 'DAG 2');
         await previewDialog(page).getByRole('button', { name: 'Confirm' }).click();
         await expect(swal(page).locator('.swal2-title')).toHaveText('Error');
+        await expect(swal(page).locator('.swal2-html-container')).toContainText(`Participant already enrolled in project: ${participant.username}`);
         await expect((await manageRow(page, participant)).locator('select.dag_select option:checked')).toHaveText('DAG 2');
     });
 });

@@ -53,7 +53,6 @@ class CsvRegisterImportTest extends RedcapProTestCase
             'capitalised name'      => [ "fname,lname,Email\nA,B,a@example.org" ],
             'spaces after commas'   => [ "fname, lname, email\nA,B,a@example.org" ],
             'empty file'            => [ '' ],
-            'CR-only line endings'  => [ "fname,lname,email\rA,B,a@example.org" ],
         ];
     }
 
@@ -151,26 +150,43 @@ class CsvRegisterImportTest extends RedcapProTestCase
 
     public function testRowWithoutNamesIsRejected()
     {
-        $this->markTestIncomplete(
-            'Module bug: CsvRegisterImport::contentsValid() (CsvRegisterImport.php:60-86) never checks that fname and lname are '
-            . 'non-empty, so a row ",,a@example.org" registers a participant without a name, while the API rejects the same row '
-            . '("All users must have first name, last name, and email address", APIParticipantRegister).'
-        );
-        $import = new CsvRegisterImport($this->module, "fname,lname,email\n,,{$this->newEmail()}");
-        $import->parseCsvString();
+        $email = $this->newEmail();
+        $this->assertRejected("fname,lname,email\n,,{$email}", [
+            "First name and last name are required: {$email}",
+            'There were no valid rows in the import file',
+        ]);
+    }
 
-        $this->assertFalse($import->contentsValid());
+    public function testRowWithOnlyAFirstNameIsRejected()
+    {
+        $email = $this->newEmail();
+        $this->assertRejected("fname,lname,email\nAda, ,{$email}", [
+            "First name and last name are required: {$email}",
+            'There were no valid rows in the import file',
+        ]);
+    }
+
+    public function testFileWithOldMacLineEndingsIsAccepted()
+    {
+        $email  = $this->newEmail();
+        $import = $this->validate("fname,lname,email\rAda,Lovelace,{$email}\r");
+
+        $this->assertSame([ 'Ada', 'Lovelace', $email ], array_values(array_slice($import->cleanContents[0], 0, 3)));
+    }
+
+    public function testQuotedValueMayContainALineBreak()
+    {
+        // A CRLF inside quotes stays in the value (as a line feed)
+        $email  = $this->newEmail();
+        $import = $this->validate("fname,lname,email\r\nAda,\"Love\r\nlace\",{$email}\r\n");
+
+        $this->assertSame("Love\nlace", $import->cleanContents[0]['lname']);
     }
 
     // ---------------------------------------------------------------- file format edge cases
 
     public function testFileWithWindowsLineEndingsIsAccepted()
     {
-        $this->markTestIncomplete(
-            'Module bug: parseCsvString() passes "\r\n" as the separator of str_getcsv() (CsvRegisterImport.php:31-32), which '
-            . 'throws ValueError "Argument #2 ($separator) must be a single character" for every CRLF file (e.g. saved by Excel); '
-            . 'the AJAX action then returns null.'
-        );
         $email  = $this->newEmail();
         $import = $this->validate("fname,lname,email\r\nAda,Lovelace,{$email}\r\n");
 
@@ -195,10 +211,6 @@ class CsvRegisterImportTest extends RedcapProTestCase
 
     public function testFileStartingWithAByteOrderMarkIsAccepted()
     {
-        $this->markTestIncomplete(
-            'Module bug: a UTF-8 byte order mark (Excel "CSV UTF-8") stays in the first header cell, so "fname" is not found '
-            . '(CsvRegisterImport.php:43) and the file is rejected with "You must include each of these columns".'
-        );
         $import = $this->validate("\u{FEFF}fname,lname,email\nAda,Lovelace,{$this->newEmail()}");
 
         $this->assertSame([], $import->errorMessages);

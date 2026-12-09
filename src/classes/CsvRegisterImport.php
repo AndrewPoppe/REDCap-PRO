@@ -28,12 +28,7 @@ class CsvRegisterImport
 
     public function parseCsvString()
     {
-        $lineEnding = strpos($this->csvString, "\r\n") !== false ? "\r\n" : "\n";
-        $data       = str_getcsv($this->csvString, $lineEnding, "\"", "\\");
-        foreach ( $data as &$row ) {
-            $row = str_getcsv($row, ',', "\"", "\\");
-        }
-        $this->csvContents = $data;
+        $this->csvContents = CsvParser::parse($this->csvString);
     }
 
     public function contentsValid() : bool
@@ -62,6 +57,11 @@ class CsvRegisterImport
             $lname = trim($this->module->framework->escape($row[$this->indices['lnameIndex']]));
             $email = trim($this->module->framework->escape($row[$this->indices['emailIndex']]));
             $this->checkEmail($email);
+            if ( $this->rowValid && ($fname === '' || $lname === '') ) {
+                // As the API (APIParticipantRegister)
+                $this->errorMessages[] = "First name and last name are required: $email";
+                $this->rowValid        = false;
+            }
 
             $enroll = false;
             if ( $this->indices['enrollIndex'] !== false ) {

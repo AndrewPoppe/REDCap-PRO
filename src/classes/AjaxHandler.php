@@ -575,9 +575,13 @@ class AjaxHandler
                     'message' => implode('<br>', $participantImport->errorMessages)
                 ]);
             } elseif ( filter_var($this->params['confirm'], FILTER_VALIDATE_BOOLEAN) ) {
-                $message = json_encode([
+                $result  = $participantImport->import();
+                $message = json_encode($result ? [
                     'status' => 'ok',
-                    'result' => $participantImport->import()
+                    'result' => $result
+                ] : [
+                    'status'  => 'error',
+                    'message' => 'The import did not complete. Some participants may already have been registered and sent their account email: remove them from the file before importing it again.'
                 ]);
             } else {
                 $message = json_encode([
@@ -613,9 +617,13 @@ class AjaxHandler
                     'message' => implode('<br>', $participantImport->errorMessages)
                 ]);
             } elseif ( filter_var($this->params['confirm'], FILTER_VALIDATE_BOOLEAN) ) {
-                $message = json_encode([
+                $result  = $participantImport->import();
+                $message = json_encode($result ? [
                     'status' => 'ok',
-                    'result' => $participantImport->import()
+                    'result' => $result
+                ] : [
+                    'status'  => 'error',
+                    'message' => 'The import did not complete. Some participants may already have been enrolled: check Manage Participants before importing the file again.'
                 ]);
             } else {
                 $message = json_encode([
