@@ -119,6 +119,19 @@ class APIHandler
         if ( empty($actionData) ) {
             throw new \Error('No import data provided');
         }
+        // A JSON array of participant objects, not a single object
+        $isList = is_array($actionData) && array_keys($actionData) === range(0, count($actionData) - 1);
+        if ( !$isList || count(array_filter($actionData, 'is_array')) !== count($actionData) ) {
+            throw new \Error('The data must be a JSON array of participant objects');
+        }
+        // Each participant object holds named values, none of them arrays or objects
+        foreach ( $actionData as $participant ) {
+            foreach ( $participant as $field => $value ) {
+                if ( !is_string($field) || !(is_scalar($value) || $value === null) ) {
+                    throw new \Error('The data must be a JSON array of participant objects');
+                }
+            }
+        }
         return $this->module->framework->escape($actionData);
     }
 
