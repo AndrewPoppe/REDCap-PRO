@@ -410,10 +410,8 @@ test.describe('setup instructions by email', () => {
 });
 
 test.describe('the secret on screen', () => {
-    // Module bug: src/mfa.php:501 (window.rcpro.showModal) runs console.log(results), which
-    // writes the participant's authenticator secret and QR link to the browser console.
-    // Expected: the secret appears only in the dialog. Actual: it is also logged.
-    test.fixme('the setup instructions do not write the secret to the browser console', async ({ adminPage, participantPage }) => {
+    // Issue #139: the setup dialog used to log its data, including the secret
+    test('the setup instructions do not write the secret to the browser console', async ({ adminPage, participantPage }) => {
         const participant = await createParticipant(adminPage, project.pid);
         /** @type {string[]} */
         const messages = [];

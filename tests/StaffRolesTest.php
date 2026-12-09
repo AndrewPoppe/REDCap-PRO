@@ -109,20 +109,27 @@ class StaffRolesTest extends RedcapProTestCase
         $this->module->getUserRole('rcpro_unit_staff');
     }
 
-    public function testRoleLookupIsCaseSensitive()
+    public function testRoleLookupIgnoresCase()
     {
+        // Issue #144: REDCap usernames are not case-sensitive
         $this->assignRole('rcpro_unit_staff', 3, $this->pid);
 
-        $this->assertSame(0, $this->module->getUserRole('RCPRO_UNIT_STAFF'));
+        $this->assertSame(3, $this->module->getUserRole('RCPRO_UNIT_STAFF'));
+    }
+
+    public function testChangeUserRoleStoresTheLowerCaseNameAndReplacesAnyOtherCase()
+    {
+        $this->assignRole('RCPro_Unit_Staff', 1, $this->pid);
+
+        $this->module->changeUserRole('RCPRO_UNIT_STAFF', '1', '3');
+
+        $this->assertSame([ '' ], $this->module->getProjectSetting('monitors'));
+        $this->assertSame([ '', 'rcpro_unit_staff' ], $this->module->getProjectSetting('managers'));
+        $this->assertSame(3, $this->module->getUserRole('RCPro_Unit_Staff'));
     }
 
     public function testRoleSavedFromTheStaffListAppliesToAUsernameWithCapitals()
     {
-        $this->markTestIncomplete(
-            'Module bug: getProjectUsers() lower-cases usernames (REDCapPRO.php:1163), manage-users.php saves roles under that '
-            . 'lower-cased name, but getUserRole() compares case-sensitively with the real username (REDCapPRO.php:1211), '
-            . 'so a user whose REDCap username has capitals gets role 0 after being made a manager.'
-        );
         $this->actAs('RCPro_Unit_Mixed');
         $this->addProjectUser($this->pid, 'RCPro_Unit_Mixed');
         $listedName = $this->module->getProjectUsers()[0]['username'];

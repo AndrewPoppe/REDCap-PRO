@@ -207,6 +207,24 @@ class REDCapPRO extends AbstractExternalModule
 
     public function redcap_every_page_before_render($project_id)
     {
+        // A participant returning to a saved response is asked for the return code before
+        // redcap_survey_page_top runs. Asking for the REDCapPRO login first means the code is only
+        // entered once, after the login (issue #138).
+        if ( $this->mayShowReturnCodePrompt($project_id) ) {
+            try {
+                $guard  = new SurveySubmissionGuard($this, (int) $project_id);
+                $auth   = new Auth($this->APPTITLE);
+                $result = $guard->checkSession($auth->get_session_values_without_starting());
+                // The login and the second login step; anything else is left to redcap_survey_page_top
+                if ( in_array($result["status"], [ SurveySubmissionGuard::NOT_LOGGED_IN, SurveySubmissionGuard::MFA_PENDING ], true) ) {
+                    $guard->refuse($result, false);
+                    return;
+                }
+            } catch ( \Throwable $e ) {
+                $this->logError("Error checking a survey link", $e);
+            }
+        }
+
         // Survey submission - only a logged-in participant may submit, and @RCPRO-SURVEY-USERNAME
         // fields must get that participant's username. REDCap saves the submission before
         // redcap_survey_page_top, so it has to be checked here.
@@ -235,6 +253,41 @@ class REDCapPRO extends AbstractExternalModule
         // module's project settings (staff roles, MFA, API, languages), skipping the REDCapPRO role checks.
         if ( isset($project_id) && $this->isSettingsImportForThisModule() && !$this->currentUserIsAdmin() ) {
             exit(json_encode([ "message" => "REDCapPRO settings can only be imported by a REDCap administrator." ]));
+        }
+    }
+
+    /**
+     * Whether this survey page request may show REDCap's return-code prompt: the "returning" link
+     * of a survey, or a participant's private link
+     *
+     * @param mixed $project_id
+     * @return bool
+     */
+    private function mayShowReturnCodePrompt($project_id) : bool
+    {
+        if (
+            !isset($project_id)
+            || !defined("PAGE") || strtolower(PAGE) !== "surveys/index.php"
+            || !isset($_GET["s"]) || !is_string($_GET["s"])
+            || ($_SERVER["REQUEST_METHOD"] ?? "") !== "GET"
+        ) {
+            return false;
+        }
+        if ( isset($_GET["__return"]) ) {
+            return true;
+        }
+        try {
+            $result = $this->query(
+                "SELECT 1 FROM redcap_surveys_participants p
+                    JOIN redcap_surveys s ON s.survey_id = p.survey_id
+                    WHERE p.hash = ? AND s.project_id = ? AND p.participant_email IS NOT NULL
+                    LIMIT 1",
+                [ $_GET["s"], (int) $project_id ]
+            );
+            return $result->num_rows > 0;
+        } catch ( \Throwable $e ) {
+            $this->logError("Error checking a survey link", $e);
+            return false;
         }
     }
 
@@ -443,7 +496,12 @@ class REDCapPRO extends AbstractExternalModule
             if ( !$participantIsEnrolled ) {
                 try {
                     $participantUsername = $participantHelper->getUserName($rcpro_participant_id);
-                    $projectHelper->enrollParticipant($rcpro_participant_id, $project_id, $group_id, $participantUsername);
+                    $enrolled            = $projectHelper->enrollParticipant($rcpro_participant_id, $project_id, $group_id, $participantUsername);
+                    // The study team is told about this automatic enrollment too, as for
+                    // self-registration (issue #156)
+                    if ( $enrolled && $enrolled !== -1 ) {
+                        $this->notifyAutoEnrollment((int) $project_id);
+                    }
                 } catch (\Throwable $e) {
                     $this->logEvent("Auto-enrollment failed", [
                         "rcpro_participant_id" => $rcpro_participant_id,
@@ -1155,6 +1213,22 @@ class REDCapPRO extends AbstractExternalModule
     }
 
 
+    /**
+     * Tells the study team about an automatic enrollment at survey access, if the project has an
+     * address for that (issue #156)
+     *
+     * @param int $project_id
+     * @return void
+     */
+    public function notifyAutoEnrollment(int $project_id) : void
+    {
+        $settings      = new ProjectSettings($this);
+        $emailToNotify = $settings->getAutoEnrollNotificationEmail($project_id);
+        if ( !empty($emailToNotify) ) {
+            $this->sendAutoEnrollNotificationEmail($emailToNotify, $project_id);
+        }
+    }
+
     public function sendAutoEnrollNotificationEmail(string $email, $project_id)
     {
         $settings = new ProjectSettings($this);
@@ -1201,14 +1275,15 @@ class REDCapPRO extends AbstractExternalModule
             $oldRole = strval($oldRole);
             $newRole = strval($newRole);
 
+            // Roles are stored and looked up by the lower-case username (issue #144)
+            $storedUsername = strtolower($username);
             foreach ( $roles as $role => $users ) {
-                if ( ($key = array_search($username, $users)) !== false ) {
-                    unset($users[$key]);
-                    $roles[$role] = array_values($users);
-                }
+                $roles[$role] = array_values(array_filter((array) $users, function ($user) use ($storedUsername) {
+                    return strtolower((string) $user) !== $storedUsername;
+                }));
             }
             if ( $newRole !== "0" ) {
-                $roles[$newRole][] = $username;
+                $roles[$newRole][] = $storedUsername;
             }
 
             $this->setProjectSetting("managers", $roles["3"]);
@@ -1297,11 +1372,17 @@ class REDCapPRO extends AbstractExternalModule
 
         $result = 0;
 
-        if ( in_array($username, $managers, true) ) {
+        // REDCap usernames are not case-sensitive, and the staff list stores them in lower case (issue #144)
+        $hasRole = function ($list) use ($username) : bool {
+            return in_array(strtolower($username), array_map(function ($user) {
+                return strtolower((string) $user);
+            }, (array) $list), true);
+        };
+        if ( $hasRole($managers) ) {
             $result = 3;
-        } elseif ( in_array($username, $users, true) ) {
+        } elseif ( $hasRole($users) ) {
             $result = 2;
-        } elseif ( in_array($username, $monitors, true) ) {
+        } elseif ( $hasRole($monitors) ) {
             $result = 1;
         }
 
@@ -1326,11 +1407,13 @@ class REDCapPRO extends AbstractExternalModule
         $users    = array();
         foreach ( $projects as $pid ) {
             $all_staff = $staff[$pid]["allStaff"];
-            foreach ( $all_staff as $user ) {
+            foreach ( (array) $all_staff as $user ) {
+                // Roles are stored by the lower-case username (issue #144)
+                $user = strtolower((string) $user);
                 if ( isset($users[$user]) ) {
                     array_push($users[$user]['projects'], $pid);
                 } else {
-                    $newUser      = $allUsers[$user];
+                    $newUser      = $allUsers[$user] ?? [ 'username' => $user, 'email' => '', 'name' => '' ];
                     $newUser['projects'] = [ $pid ];
                     $users[$user] = $newUser;
                 }
@@ -1344,7 +1427,7 @@ class REDCapPRO extends AbstractExternalModule
         $result = $this->framework->query($sql, []);
         $userInfo = [];
         while ($row = $result->fetch_assoc()) {
-            $userInfo[$row['username']] = $row;
+            $userInfo[strtolower($row['username'])] = $row;
         }
         return $userInfo;
     }

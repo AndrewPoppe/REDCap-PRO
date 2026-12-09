@@ -286,6 +286,8 @@ class SurveySubmissionGuard
                 "error_message"        => $error
             ]);
             $result["status"] = self::ENROLLMENT_FAILED;
+        } elseif ( $enrolled !== -1 ) {
+            $this->module->notifyAutoEnrollment($this->project_id);
         }
         $result["needs_enrollment"] = false;
         return $result;
@@ -312,11 +314,16 @@ class SurveySubmissionGuard
      * Not by sending the browser back to the survey: forms that REDCap shows before
      * redcap_survey_page_top, such as the return code page or the CAPTCHA, would be shown again and again.
      *
+     * It is also used for survey page requests that would show REDCap's return-code prompt before
+     * redcap_survey_page_top runs, so that the participant logs in first (issue #138).
+     *
      * @param array $result What check() returned
+     * @param bool $isSubmission False for a survey page request: it is not logged as a refused
+     *                           submission, and the second login step leads back to this survey
      *
      * @return void
      */
-    public function refuse(array $result) : void
+    public function refuse(array $result, bool $isSubmission = true) : void
     {
         $survey_hash = (string) $_GET["s"];
 
@@ -327,7 +334,7 @@ class SurveySubmissionGuard
         $language = new Language($this->module);
         $language->handleLanguageChangeRequest();
 
-        if ( !in_array($result["status"], [ self::NOT_LOGGED_IN, self::ENROLLMENT_FAILED ], true) ) {
+        if ( $isSubmission && !in_array($result["status"], [ self::NOT_LOGGED_IN, self::ENROLLMENT_FAILED ], true) ) {
             // Not logged for anonymous requests, which anyone could send in great numbers (a failed
             // enrollment has been logged already)
             $parameters = [
@@ -344,6 +351,9 @@ class SurveySubmissionGuard
         }
 
         if ( $result["status"] === self::MFA_PENDING ) {
+            if ( !$isSubmission ) {
+                $auth->set_survey_url($this->module->getSurveyReturnUrl($survey_hash));
+            }
             $this->module->redirectAfterHook($this->module->getUrl("src/mfa.php", true));
             return;
         }

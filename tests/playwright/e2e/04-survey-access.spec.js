@@ -475,7 +475,7 @@ test.describe('multi-page survey and Save & Return', () => {
         await expectDataAttributedTo(project, record, alpha);
     });
 
-    test('returning with the code in a new browser asks for a login, then continues the response', async ({ participantPage: page, newParticipantPage, snap }) => {
+    test('returning with the code in a new browser asks for a login, then for the code once, and continues the response', async ({ participantPage: page, newParticipantPage, snap }) => {
         const { record, link } = await newRecordLink(project, 'form_2');
         await loginOnSurvey(page, link, bravo);
         await page.locator('input[name="fu_mood"]').fill('restless');
@@ -485,18 +485,13 @@ test.describe('multi-page survey and Save & Return', () => {
 
         const later = await newParticipantPage();
         await later.goto(link);
-        // REDCap's return-code page comes before any REDCap-PRO check
-        await later.locator('input[name="__code"]').fill(code);
-        await snap(later, 'return code in a new browser');
-        await later.getByRole('button', { name: 'Submit' }).click();
+        // Issue #138: the login comes before REDCap's return-code prompt, so the code is asked for
+        // only once. It used to be asked for before the login and again after it.
         await expect(later).toHaveURL(/page=src%2Flogin/);
-        await snap(later, 'login after the return code');
+        await snap(later, 'login before the return code');
         await submitLogin(later, bravo.username, /** @type {string} */ (bravo.password));
-
-        // Module bug (issue #138): the return code is posted to the survey, and the login only
-        // keeps the survey URL, so REDCap asks for the return code a second time
-        await expect(later.locator('input[name="__code"]')).toBeVisible();
         await later.locator('input[name="__code"]').fill(code);
+        await snap(later, 'return code after the login');
         await later.getByRole('button', { name: 'Submit' }).click();
         await expect(later.locator('input[name="fu_mood"]')).toHaveValue('restless');
         await expect(later.locator('input[name="fu_username"]')).toHaveValue(bravo.username);
