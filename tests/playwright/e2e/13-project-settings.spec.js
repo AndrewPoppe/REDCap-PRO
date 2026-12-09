@@ -446,6 +446,16 @@ test.describe('Primary Contact Person', () => {
         await expect(contactInput(adminPage, 'name')).toHaveValue(shownName);
     });
 
+    test('an address with an apostrophe is accepted and shown as typed (#177)', async ({ adminPage }) => {
+        const before = await getModuleSettings(adminPage, project.pid);
+        await openSettings(adminPage);
+        await fillField(contactInput(adminPage, 'email'), "o'brien.contact@example.org");
+        await saveSettings(adminPage);
+        await expect(fieldError(adminPage, 'pc-email')).toHaveCount(0);
+        await expect(contactInput(adminPage, 'email')).toHaveValue("o'brien.contact@example.org");
+        await saveModuleSettings(adminPage, project.pid, { 'pc-email': before['pc-email'] ?? '' });
+    });
+
     test('the contact appears in the account email, on the Not Enrolled page and after a login without a survey', async ({ adminPage, participantPage, newParticipantPage, mail, snap }) => {
         const contact = { name: 'Robin Contact', email: 'robin.contact@example.org', phone: '555-0142' };
         await saveContact(adminPage, contact);
@@ -728,6 +738,33 @@ test.describe('Participant Self-Registration', () => {
                 'auto-enroll-notification-email': '',
             });
         });
+    });
+});
+
+test.describe('Auto-enroll notification address', () => {
+    // GHSA-wwhm-c4qp-596h: FILTER_VALIDATE_EMAIL accepts quoted local parts with markup in them
+    const payload = '"><img src=x onerror="window.__rcproXss = 1">"@example.org';
+
+    test('an address with quotes or markup is refused, and a stored one is shown as text', async ({ adminPage, snap }) => {
+        await saveModuleSettings(adminPage, project.pid, { 'allow-self-registration': true, 'auto-enroll-upon-self-registration': true, 'auto-enroll-notification-email': '' });
+        await withSystemSettings(adminPage, { 'allow-self-registration-system': true, 'allow-auto-enroll-upon-self-registration-system': true }, async () => {
+            await openSettings(adminPage);
+            const notify = card(adminPage, TEXT.selfRegCard).locator('#auto-enroll-notification-email');
+            await adminPage.locator('#settings-form').evaluate((form) => { /** @type {HTMLFormElement} */ (form).noValidate = true; });
+            await fillField(notify, payload);
+            await saveSettings(adminPage);
+            await expect(fieldError(adminPage, 'auto-enroll-notification-email')).toHaveText(TEXT.emailErr);
+            expect((await getModuleSettings(adminPage, project.pid))['auto-enroll-notification-email'] ?? '').toBe('');
+            await snap(adminPage, 'server refuses the address');
+
+            // A value stored by an earlier version stays inside the input
+            await saveModuleSettings(adminPage, project.pid, { 'auto-enroll-notification-email': payload });
+            await openSettings(adminPage);
+            await expect(notify).toHaveValue(payload);
+            await expect(adminPage.locator('#settings-form img[src="x"]')).toHaveCount(0);
+            expect(await adminPage.evaluate(() => /** @type {any} */ (window).__rcproXss)).toBeUndefined();
+        });
+        await saveModuleSettings(adminPage, project.pid, { 'allow-self-registration': false, 'auto-enroll-upon-self-registration': false, 'auto-enroll-notification-email': '' });
     });
 });
 

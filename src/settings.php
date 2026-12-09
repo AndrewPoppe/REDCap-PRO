@@ -90,7 +90,9 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
         $new_settings["pc-name"]  = \REDCap::escapeHtml($post_settings["pc-name"]);
         $new_settings["pc-email"] = \REDCap::escapeHtml($post_settings["pc-email"]);
         $new_settings["pc-phone"] = \REDCap::escapeHtml($post_settings["pc-phone"]);
-        if ( $new_settings["pc-email"] !== "" && !filter_var($new_settings["pc-email"], FILTER_VALIDATE_EMAIL) ) {
+        // Stored escaped, so validate the address as typed (issue #177)
+        $pc_email_typed = html_entity_decode($new_settings["pc-email"], ENT_QUOTES);
+        if ( $pc_email_typed !== "" && !filter_var($pc_email_typed, FILTER_VALIDATE_EMAIL) ) {
             $email_err = $module->tt("project_settings_email_err");
             $any_err   = true;
         }
@@ -110,8 +112,13 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
         if ( $showSelfRegistration ) {
             $new_settings["allow-self-registration"]            = $post_settings["allow-self-registration"] === "on";
             $new_settings["auto-enroll-upon-self-registration"] = $new_settings["allow-self-registration"] && $post_settings["auto-enroll-upon-self-registration"] === "on";
-            $new_email                                          = trim(filter_input(INPUT_POST, "auto-enroll-notification-email", FILTER_VALIDATE_EMAIL));
-            $new_settings["auto-enroll-notification-email"]     = $new_email;
+            // Quoted local parts pass FILTER_VALIDATE_EMAIL, so refuse quotes and angle brackets too (GHSA-wwhm-c4qp-596h)
+            $new_email = trim((string) ($_POST["auto-enroll-notification-email"] ?? ""));
+            if ( $new_email !== "" && (!filter_var($new_email, FILTER_VALIDATE_EMAIL) || preg_match('/["<>]/', $new_email)) ) {
+                $auto_enroll_notification_err = $module->tt("project_settings_email_err");
+                $any_err                      = true;
+            }
+            $new_settings["auto-enroll-notification-email"] = $new_email;
         }
 
         // Validate Timeout Time
@@ -528,7 +535,7 @@ $module->tt_transferToJavascriptModuleObject();
                                 <label id="auto-enroll-notification-email-label"><?= $module->tt("project_settings_auto_enrollment_email"); ?></label>
                                 <input type="email" name="auto-enroll-notification-email" id="auto-enroll-notification-email"
                                     class="form-control <?= (!empty($auto_enroll_notification_err) ? 'is-invalid' : '') ?>"
-                                    value="<?= $autoEnrollNotificationEmail ?>">
+                                    value="<?= \REDCap::escapeHtml($autoEnrollNotificationEmail) ?>">
                                 <span class="invalid-feedback">
                                     <?php echo $auto_enroll_notification_err; ?>
                                 </span>

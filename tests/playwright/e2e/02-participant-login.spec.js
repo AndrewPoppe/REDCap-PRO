@@ -172,6 +172,16 @@ test.describe('logging in', () => {
         await snap(page, 'survey after login by email');
     });
 
+    test('an email address with an apostrophe works for the login', async ({ participantPage: page, adminPage }) => {
+        // Issue #177: addresses are stored HTML-escaped, and the login used to look up the typed address
+        const apostrophe = await createParticipant(adminPage, project.pid, { email: `o'brien.${unique()}@example.org` });
+        await page.goto(project.surveyUrl);
+        await submitLogin(page, apostrophe.email, /** @type {string} */ (apostrophe.password));
+
+        await expect(page).toHaveURL(project.surveyUrl);
+        await expect(page.locator('input[name="survey_username"]')).toHaveValue(apostrophe.username);
+    });
+
     test('the email address is not case-sensitive', async ({ participantPage: page }) => {
         await page.goto(project.surveyUrl);
         await submitLogin(page, regular.email.toUpperCase(), /** @type {string} */ (regular.password));

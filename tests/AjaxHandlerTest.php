@@ -691,6 +691,33 @@ class AjaxHandlerTest extends RedcapProTestCase
         $this->assertStringNotContainsString('<script>', $row['rcpro_username']);
     }
 
+    public function testStoredEscapedLogValuesAreEscapedOnlyOnce()
+    {
+        // Issue #178: names are stored escaped, and the log table used to escape them again
+        $this->actAsStaffWithRole(3);
+        $this->module->logEvent('Unit log escaped once', [ 'rcpro_username' => \REDCap::escapeHtml("O'Brien & <b>Sons</b>") ]);
+
+        $row = $this->ajax('getLogs', $this->logRequest())['data'][0];
+
+        $this->assertSame('O&#039;Brien &amp; &lt;b&gt;Sons&lt;/b&gt;', $row['rcpro_username']);
+    }
+
+    public function testLogSearchFindsStoredEscapedValuesByTheTypedText()
+    {
+        // Issue #178: the table shows "O'Brien", so searching for that must find the escaped row
+        $this->actAsStaffWithRole(3);
+        $typed = "O'Brien & Sons " . bin2hex(random_bytes(4));
+        $this->module->logEvent('Unit log search escaped', [ 'rcpro_username' => \REDCap::escapeHtml($typed) ]);
+
+        $general = $this->ajax('getLogs', $this->logRequest([ 'search' => [ 'value' => $typed ] ]))['data'];
+        $this->assertSame([ \REDCap::escapeHtml($typed) ], array_column($general, 'rcpro_username'));
+
+        $request = $this->logRequest();
+        $request['columns'][1]['search']['value'] = $typed;
+        $byColumn = $this->ajax('getLogs', $request)['data'];
+        $this->assertSame([ \REDCap::escapeHtml($typed) ], array_column($byColumn, 'rcpro_username'));
+    }
+
     public function testControlCenterLogsRequireAnAdmin()
     {
         $this->actAsStaffWithRole(3);
