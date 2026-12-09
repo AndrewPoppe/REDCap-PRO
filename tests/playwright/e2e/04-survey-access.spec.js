@@ -17,7 +17,7 @@ const {
     unique,
     moduleLogRows,
 } = require('../fixtures/rcpro');
-const { moduleUrl, versionUrl, saveModuleSettings, asAdmin } = require('../fixtures/redcap');
+const { moduleUrl, versionUrl, saveModuleSettings, asAdmin, login } = require('../fixtures/redcap');
 const { config } = require('../fixtures/config');
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -665,6 +665,29 @@ test.describe('without a REDCap-PRO session', () => {
             await context.request.post(versionUrl(`Surveys/index.php/?s=${hash}`), { form, maxRedirects: 0 });
             const records = await project.api.exportRecords();
             expect(records.some((r) => r.favorite_color === color)).toBe(false);
+        } finally {
+            await context.close();
+        }
+    });
+});
+
+test.describe('the sq parameter on REDCap pages', () => {
+    // Only the survey endpoint treats sq as a survey queue request (GHSA-3949-2p2w-5jx2)
+    test('a project page with sq in its URL keeps the REDCap user logged in', async ({ browser }) => {
+        // A REDCap session of its own, so the saved administrator login is not touched
+        const context = await browser.newContext();
+        try {
+            const page = await context.newPage();
+            await login(page, config.users.admin.username, config.users.admin.password);
+            for (const path of [`index.php?pid=${project.pid}&sq=x`, `ProjectSetup/index.php?pid=${project.pid}&sq=x`]) {
+                await page.goto(versionUrl(path));
+                // The module page in the URL is encoded: page=src%2Flogin
+                await expect(page, path).not.toHaveURL(/src(%2F|\/)login/);
+                await expect(page.locator('#username-reference, a[href*="logout=1"]').first(), path).toBeAttached();
+            }
+            await page.goto(versionUrl(`index.php?pid=${project.pid}`));
+            await expect(page.locator('#login_btn')).toHaveCount(0);
+            await expect(page.locator('#username-reference, a[href*="logout=1"]').first()).toBeAttached();
         } finally {
             await context.close();
         }
