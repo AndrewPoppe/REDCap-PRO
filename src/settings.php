@@ -175,8 +175,8 @@ if ( isset($_GET["error"]) ) {
     <script>
         Swal.fire({
             icon: "error",
-            title: "<?= $module->tt("project_error") ?>",
-            text: "<?= $module->tt("project_error_general") ?>",
+            title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
+            text: <?= $module->toJavascriptString($module->tt("project_error_general")) ?>,
             showConfirmButton: false
         });
     </script>
@@ -773,8 +773,8 @@ $module->tt_transferToJavascriptModuleObject();
                     console.error(error);
                     Swal.fire({
                         icon: "error",
-                        title: "<?= $module->tt("project_error") ?>",
-                        text: "<?= $module->tt("project_settings_language_update_error") ?>",
+                        title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
+                        text: <?= $module->toJavascriptString($module->tt("project_settings_language_update_error")) ?>,
                         showConfirmButton: false
                     });
                 });
@@ -782,7 +782,7 @@ $module->tt_transferToJavascriptModuleObject();
 
             $('#add-language-from-file-btn').click(function() {
                 Swal.fire({
-                    title: "<?= $module->tt("project_settings_upload_language_file") ?>",
+                    title: <?= $module->toJavascriptString($module->tt("project_settings_upload_language_file")) ?>,
                     html: `
                         <div>
                             <span><?= $module->tt("project_settings_upload_language_file_desc") ?></span>
@@ -795,8 +795,8 @@ $module->tt_transferToJavascriptModuleObject();
                         <input type="file" id="language-file-input" class="form-control" accept=".json,.ini">
                     `,
                     showCancelButton: true,
-                    confirmButtonText: "<?= $module->tt("project_submit") ?>",
-                    cancelButtonText: "<?= $module->tt("project_cancel") ?>",
+                    confirmButtonText: <?= $module->toJavascriptString($module->tt("project_submit")) ?>,
+                    cancelButtonText: <?= $module->toJavascriptString($module->tt("project_cancel")) ?>,
                     preConfirm: async () => {
                         const fileInput = document.getElementById('language-file-input');
                         if (fileInput.files.length === 0) {
@@ -854,8 +854,8 @@ $module->tt_transferToJavascriptModuleObject();
                             console.error(error);
                             Swal.fire({
                                 icon: "error",
-                                title: "<?= $module->tt("project_error") ?>",
-                                text: "<?= $module->tt("project_settings_language_upload_error5") ?>",
+                                title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
+                                text: <?= $module->toJavascriptString($module->tt("project_settings_language_upload_error5")) ?>,
                                 showConfirmButton: false
                             });
                         });
@@ -955,8 +955,8 @@ $module->tt_transferToJavascriptModuleObject();
                     if (options.languageCode === "") {
                         Swal.fire({
                             icon: "error",
-                            title: "<?= $module->tt("project_error") ?>",
-                            text: "<?= $module->tt("project_settings_language_code_required") ?>",
+                            title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
+                            text: <?= $module->toJavascriptString($module->tt("project_settings_language_code_required")) ?>,
                             showConfirmButton: false
                         });
                         return;
@@ -974,8 +974,8 @@ $module->tt_transferToJavascriptModuleObject();
                         $('#createLanguageModal').modal('hide');
                         Swal.fire({
                             icon: "success",
-                            title: "<?= $module->tt("project_success") ?>",
-                            text: "<?= $module->tt("project_settings_language_created_success") ?>",
+                            title: <?= $module->toJavascriptString($module->tt("project_success")) ?>,
+                            text: <?= $module->toJavascriptString($module->tt("project_settings_language_created_success")) ?>,
                             showConfirmButton: false
                         }).then(() => {
                             window.location.replace(window.location.href.replace(/\#.*/,''));
@@ -985,7 +985,7 @@ $module->tt_transferToJavascriptModuleObject();
                         hideLoadingModal();
                         Swal.fire({
                             icon: "error",
-                            title: "<?= $module->tt("project_error") ?>",
+                            title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
                             text: error.message || error,
                             showConfirmButton: false
                         });
@@ -1042,8 +1042,8 @@ $module->tt_transferToJavascriptModuleObject();
                     console.error(error);
                     Swal.fire({
                         icon: "error",
-                        title: "<?= $module->tt("project_error") ?>",
-                        text: "<?= $module->tt("project_settings_language_load_error") ?>",
+                        title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
+                        text: <?= $module->toJavascriptString($module->tt("project_settings_language_load_error")) ?>,
                         showConfirmButton: false
                     });
                 });
@@ -1052,14 +1052,14 @@ $module->tt_transferToJavascriptModuleObject();
             $('.delete-language-btn').click(function() {
                 const languageCode = this.dataset.langCode;
                 Swal.fire({
-                    title: "<?= $module->tt("project_are_you_sure") ?>",
+                    title: <?= $module->toJavascriptString($module->tt("project_are_you_sure")) ?>,
                     // The code is data: escape it for the dialog's HTML
                     html: window.rcpro_module.tt("project_settings_delete_warning", $("<div>").text(languageCode).html()),
                     showCancelButton: true,
                     focusConfirm: false,
                     focusCancel: true,
-                    confirmButtonText: "<?= $module->tt("project_delete") ?>",
-                    cancelButtonText: "<?= $module->tt("project_cancel") ?>"
+                    confirmButtonText: <?= $module->toJavascriptString($module->tt("project_delete")) ?>,
+                    cancelButtonText: <?= $module->toJavascriptString($module->tt("project_cancel")) ?>
                 }).then((result) => {
                     if (result.isConfirmed) {
                         showLoadingModal();
@@ -1067,8 +1067,8 @@ $module->tt_transferToJavascriptModuleObject();
                         .then(() => {
                             hideLoadingModal();
                             Swal.fire({
-                                title: "<?= $module->tt("project_deleted") ?>",
-                                text: "<?= $module->tt("project_settings_delete_language_success") ?>",
+                                title: <?= $module->toJavascriptString($module->tt("project_deleted")) ?>,
+                                text: <?= $module->toJavascriptString($module->tt("project_settings_delete_language_success")) ?>,
                                 icon: "success",
                             }).then(() => {
                                 window.location.replace(window.location.href.replace(/\#.*/,''));
@@ -1078,8 +1078,8 @@ $module->tt_transferToJavascriptModuleObject();
                             hideLoadingModal();
                             console.error(error);
                             Swal.fire({
-                                title: "<?= $module->tt("project_error") ?>",
-                                text: "<?= $module->tt("project_settings_delete_language_error") ?>",
+                                title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
+                                text: <?= $module->toJavascriptString($module->tt("project_settings_delete_language_error")) ?>,
                                 icon: "error"
                             });
                         });
@@ -1110,8 +1110,8 @@ $module->tt_transferToJavascriptModuleObject();
                     console.error(error);
                     Swal.fire({
                         icon: "error",
-                        title: "<?= $module->tt("project_error") ?>",
-                        text: "<?= $module->tt("project_settings_language_loading_error") ?>",
+                        title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
+                        text: <?= $module->toJavascriptString($module->tt("project_settings_language_loading_error")) ?>,
                         showConfirmButton: false
                     });
                 });
@@ -1141,8 +1141,8 @@ $module->tt_transferToJavascriptModuleObject();
                     console.error(error);
                     Swal.fire({
                         icon: "error",
-                        title: "<?= $module->tt("project_error") ?>",
-                        text: "<?= $module->tt("project_settings_language_copy_error") ?>",
+                        title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
+                        text: <?= $module->toJavascriptString($module->tt("project_settings_language_copy_error")) ?>,
                         showConfirmButton: false
                     });
                 });
@@ -1154,8 +1154,8 @@ $module->tt_transferToJavascriptModuleObject();
                 if (!languageCode || !format) {
                     Swal.fire({
                         icon: "error",
-                        title: "<?= $module->tt("project_error") ?>",
-                        text: "<?= $module->tt("project_settings_missing_language_code") ?>",
+                        title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
+                        text: <?= $module->toJavascriptString($module->tt("project_settings_missing_language_code")) ?>,
                         showConfirmButton: false
                     });
                     return;
@@ -1167,7 +1167,7 @@ $module->tt_transferToJavascriptModuleObject();
                     if (response.status === "error" || response.error) {
                         Swal.fire({
                             icon: "error",
-                            title: "<?= $module->tt("project_error") ?>",
+                            title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
                             text: "<?= $module->tt("project_settings_language_download_error") ?> " + response.error,
                             showConfirmButton: false
                         })
@@ -1183,8 +1183,8 @@ $module->tt_transferToJavascriptModuleObject();
                     hideLoadingModal();
                     Swal.fire({
                         icon: "error",
-                        title: "<?= $module->tt("project_error") ?>",
-                        text: "<?= $module->tt("project_settings_language_download_error_general") ?>",
+                        title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
+                        text: <?= $module->toJavascriptString($module->tt("project_settings_language_download_error_general")) ?>,
                         showConfirmButton: false
                     });
                 });
@@ -1199,7 +1199,7 @@ $module->tt_transferToJavascriptModuleObject();
                     if (response.status === "error" || response.error) {
                         Swal.fire({
                             icon: "error",
-                            title: "<?= $module->tt("project_error") ?>",
+                            title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
                             text: "<?= $module->tt("project_settings_language_download_error") ?> " + response.error,
                             showConfirmButton: false
                         })
@@ -1212,8 +1212,8 @@ $module->tt_transferToJavascriptModuleObject();
                     hideLoadingModal();
                     Swal.fire({
                         icon: "error",
-                        title: "<?= $module->tt("project_error") ?>",
-                        text: "<?= $module->tt("project_settings_language_download_error_general") ?>",
+                        title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
+                        text: <?= $module->toJavascriptString($module->tt("project_settings_language_download_error_general")) ?>,
                         showConfirmButton: false
                     });
                 });
@@ -1229,7 +1229,7 @@ $module->tt_transferToJavascriptModuleObject();
                     if (response.status === "error" || response.error) {
                         Swal.fire({
                             icon: "error",
-                            title: "<?= $module->tt("project_error") ?>",
+                            title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
                             text: "<?= $module->tt("project_settings_language_download_error") ?> " + response.error,
                             showConfirmButton: false
                         })
@@ -1242,8 +1242,8 @@ $module->tt_transferToJavascriptModuleObject();
                     console.error(error);
                     Swal.fire({
                         icon: "error",
-                        title: "<?= $module->tt("project_error") ?>",
-                        text: "<?= $module->tt("project_settings_language_download_error_general") ?>",
+                        title: <?= $module->toJavascriptString($module->tt("project_error")) ?>,
+                        text: <?= $module->toJavascriptString($module->tt("project_settings_language_download_error_general")) ?>,
                         showConfirmButton: false
                     });
                 });

@@ -428,10 +428,10 @@ $module->framework->tt_transferToJavascriptModuleObject();
 <script>
 
     window.rcpro = <?= $module->framework->getJavascriptModuleObjectName() ?>;
-    window.mfa_messaging1 = "<?= $module->framework->tt('mfa_messaging1') ?>";
-    window.mfa_messaging2 = "<?= $module->framework->tt('mfa_messaging2') ?>";
-    window.mfa_messaging3 = "<?= $module->framework->tt('mfa_messaging3') ?>";
-    window.mfa_messaging4 = "<?= $module->framework->tt('mfa_messaging4') ?>";
+    window.mfa_messaging1 = <?= $module->toJavascriptString($module->framework->tt("mfa_messaging1")) ?>;
+    window.mfa_messaging2 = <?= $module->toJavascriptString($module->framework->tt("mfa_messaging2")) ?>;
+    window.mfa_messaging3 = <?= $module->toJavascriptString($module->framework->tt("mfa_messaging3")) ?>;
+    window.mfa_messaging4 = <?= $module->toJavascriptString($module->framework->tt("mfa_messaging4")) ?>;
 
     window.rcpro.chooseAuthenticatorAppMFA = function () {
         $('.is-invalid').removeClass('is-invalid');

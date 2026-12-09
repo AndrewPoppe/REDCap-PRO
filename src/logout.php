@@ -39,7 +39,8 @@ $ui->ShowParticipantHeader($module->tt("logout_title"));
         Swal.fire({
             imageUrl: "<?= $module->getUrl("images/RCPro_Favicon.svg") ?>",
             imageWidth: '150px',
-            html: '<strong><?= $module->tt("logout_message1") ?></strong>',
+            // Translations may contain apostrophes (French), so not a hand-quoted string
+            html: <?= $module->toJavascriptString("<strong>" . $module->tt("logout_message1") . "</strong>") ?>,
             allowOutsideClick: false,
             confirmButtonText: "OK",
             confirmButtonColor: "#900000"

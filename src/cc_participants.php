@@ -18,8 +18,8 @@ if ( isset($_GET["error"]) ) {
     <script>
         Swal.fire({
             icon: "error",
-            title: "<?= $module->tt("cc_error") ?>",
-            text: "<?= $module->tt("cc_error_general") ?>",
+            title: <?= $module->toJavascriptString($module->tt("cc_error")) ?>,
+            text: <?= $module->toJavascriptString($module->tt("cc_error_general")) ?>,
             showConfirmButton: false
         });
     </script>
