@@ -89,23 +89,28 @@ class Instrument
             $rcpro_project_id  = $projectHelper->getProjectIdFromPID($this->module->framework->getProjectId());
             $participantHelper = new ParticipantHelper($this->module);
             $participants      = $participantHelper->getProjectParticipants($rcpro_project_id, $this->rcpro_dag);
-            $options           = "<option value=''>''</option>";
-            $participants_json = json_encode($participants);
+            // Names and emails are stored HTML-escaped: the fields get them as text (issue #128).
+            // The values only reach the page as JSON and are set as option text and input values,
+            // never as HTML or inside a JavaScript string literal, which a backslash in a name could
+            // turn into markup
+            $as_text           = function ($value) : string {
+                return html_entity_decode((string) ($value ?? ""), ENT_QUOTES);
+            };
+            $participant_list  = [];
             foreach ( $participants as $participant ) {
-                $inst_username = \REDCap::escapeHtml($participant["rcpro_username"]);
-                $inst_email    = \REDCap::escapeHtml($participant["email"]);
-                $inst_fname    = \REDCap::escapeHtml($participant["fname"]);
-                $inst_lname    = \REDCap::escapeHtml($participant["lname"]);
-                $options .= "<option value='$inst_username' >$inst_username - $inst_fname $inst_lname - $inst_email</option>";
+                $participant_list[] = [
+                    "rcpro_username" => (string) ($participant["rcpro_username"] ?? ""),
+                    "email"          => $as_text($participant["email"] ?? ""),
+                    "fname"          => $as_text($participant["fname"] ?? ""),
+                    "lname"          => $as_text($participant["lname"] ?? ""),
+                ];
             }
-            $replacement = "<select id='username_selector'>$options</select>";
+            $json_flags = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP;
             $this->module->initializeJavascriptModuleObject();
             ?>
             <script>
                 (function ($, window, document) {
-                    let participants_json = '<?= $participants_json ?>';
-                    let participants_obj = JSON.parse(participants_json);
-                    let participants = Object.values(participants_obj);
+                    let participants = <?= json_encode($participant_list, $json_flags) ?>;
                     let empty_participant = {
                         email: "",
                         fname: "",
@@ -114,7 +119,12 @@ class Instrument
 
                     let username_input = $("input[name='<?= $this->username ?>']");
                     username_input.hide();
-                    let username_select = $("<?= $replacement ?>")[0];
+                    let username_select = document.createElement("select");
+                    username_select.id = "username_selector";
+                    username_select.add(new Option("", ""));
+                    participants.forEach((p) => {
+                        username_select.add(new Option(`${p.rcpro_username} - ${p.fname} ${p.lname} - ${p.email}`, p.rcpro_username));
+                    });
                     username_input.after(username_select);
                     $('#username_selector').select2({
                         placeholder: 'Select a participant',
@@ -129,7 +139,7 @@ class Instrument
                             username_input.val(participant.rcpro_username);
                             let logParameters = {
                                 rcpro_username: participant.rcpro_username,
-                                redcap_user: "<?= $this->module->safeGetUsername() ?>"
+                                redcap_user: <?= json_encode((string) $this->module->safeGetUsername(), $json_flags) ?>
                             };
 
                             // If there is an email field, update it

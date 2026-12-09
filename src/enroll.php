@@ -264,6 +264,12 @@ $module->initializeJavascriptModuleObject();
         });
     }
 
+    // Search results carry the participant in data attributes (see searchParticipantByEmail)
+    $(document).on('click', '#searchResults .searchResult[data-id]', function () {
+        const d = this.dataset;
+        RCPRO.populateSelection(d.fname, d.lname, d.email, d.id, d.username);
+    });
+
     RCPRO.populateSelection = function (fname, lname, email, id, username) {
         $("#fname").val(fname);
         $("#lname").val(lname);

@@ -304,6 +304,29 @@ class AjaxHandlerTest extends RedcapProTestCase
         );
     }
 
+    public function testParticipantSearchResultKeepsNamesOutOfScript()
+    {
+        $this->actAsStaffWithRole(2);
+        $participant = $this->createParticipant(null, 'Quote");alert(1);//', "O'Brien");
+
+        $result = $this->ajax('searchParticipantByEmail', [ 'searchTerm' => $participant['email'] ]);
+
+        $this->assertStringNotContainsString('onclick', $result);
+        $this->assertStringContainsString("data-fname='Quote&quot;);alert(1);//'", $result);
+        $this->assertStringContainsString("data-lname='O&#039;Brien'", $result);
+    }
+
+    public function testParticipantListEscapesStoredNamesOnlyOnce()
+    {
+        $this->actAsStaffWithRole(2);
+        $participant = $this->createParticipant(null, 'Ann', "O'Brien & <b>Sons</b>");
+        $this->enrollParticipant($participant['id'], $this->pid);
+
+        $rows = $this->ajax('getParticipants');
+
+        $this->assertSame('O&#039;Brien &amp; &lt;b&gt;Sons&lt;/b&gt;', $rows[0]['lname']);
+    }
+
     public function testParticipantSearchReportsAnUnknownEmailAddress()
     {
         $this->actAsStaffWithRole(2);
@@ -319,7 +342,7 @@ class AjaxHandlerTest extends RedcapProTestCase
         $result = $this->ajax('searchParticipantByEmail', [ 'searchTerm' => $participant['email'] ]);
 
         $this->assertSame(
-            "<div class='searchResult' onclick='RCPRO.populateSelection(\"Grace\", \"Hopper\", \"{$participant['email']}\", \"{$participant['id']}\", \"{$participant['username']}\");'>"
+            "<div class='searchResult' data-fname='Grace' data-lname='Hopper' data-email='{$participant['email']}' data-id='{$participant['id']}' data-username='{$participant['username']}'>"
             . "<strong>{$participant['username']}</strong> - Grace Hopper - {$participant['email']}</div>",
             $result
         );

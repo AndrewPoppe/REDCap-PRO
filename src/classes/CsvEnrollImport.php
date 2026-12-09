@@ -257,10 +257,10 @@ class CsvEnrollImport
             $participantHelper = new ParticipantHelper($this->module);
             $participant       = $participantHelper->getParticipantFromEmail($row['email']);
             $html .= '<tr class="bg-light">';
-            $html .= '<td class="text-center">' . $participant['rcpro_username'] . '</td>';
-            $html .= '<td class="text-center">' . $participant['fname'] . '</td>';
-            $html .= '<td class="text-center">' . $participant['lname'] . '</td>';
-            $html .= '<td class="text-center">' . $participant['email'] . '</td>';
+            $html .= '<td class="text-center">' . \REDCap::escapeHtml($participant['rcpro_username'] ?? '') . '</td>';
+            $html .= '<td class="text-center">' . \REDCap::escapeHtml($participant['fname'] ?? '') . '</td>';
+            $html .= '<td class="text-center">' . \REDCap::escapeHtml($participant['lname'] ?? '') . '</td>';
+            $html .= '<td class="text-center">' . \REDCap::escapeHtml($participant['email'] ?? '') . '</td>';
             $dagValue          = $row['dag'];
             if ( (int) $dagValue !== 0 ) {
                 $dagValue = $dagValue . ' (' . $this->dags[$dagValue] . ')';

@@ -167,7 +167,9 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
                 Swal.fire({
                     icon: "<?= $icon ?>",
                     title: "<?= $title ?>",
-                    html: "<?= $body ?>",
+                    // As JSON: the body holds the names, which are HTML-escaped but could still
+                    // end or change a JavaScript string
+                    html: <?= json_encode((string) $body, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>,
                     showConfirmButton: false
                 })
                     .then(function () {

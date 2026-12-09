@@ -285,13 +285,8 @@ test.describe('form validation', () => {
         await snap(page, 'manage page');
     });
 
-    // Module bug: src/register.php:75
-    // Expected: the account email greets "Hello Zoë-Ångström O'Brien & <b>Sons</b> "Jr"," and Manage
-    // shows that last name. Actual: both show "O&#039;Brien &amp; &lt;b&gt;Sons&lt;/b&gt; &quot;Jr&quot;".
-    // register.php:75,81 store the names HTML-escaped; the email escapes them again in tt()
-    // (sendNewParticipantEmail, REDCapPRO.php:847) and Manage escapes them again in
-    // getParticipants (src/classes/AjaxHandler.php:411).
-    test.fixme('names with apostrophes and HTML-looking text appear as typed in the account email and on Manage', async ({ adminPage: page, mail, snap }) => {
+    // Issue #128: names are stored HTML-escaped, and the email and Manage used to escape them again
+    test('names with apostrophes and HTML-looking text appear as typed in the account email and on Manage', async ({ adminPage: page, mail, snap }) => {
         const email = uniqueEmail('unusual.names');
         const since = Date.now();
         await openRegisterPage(page, noDagProject.pid);
