@@ -921,7 +921,11 @@ class REDCapPRO extends AbstractExternalModule
             $subject = $this->tt("email_new_participant_subject");
             $from    = $settings->getEmailFromAddress();
             $body    = "<html><body><div>
-            <p>" . $this->tt("email_new_participant_greeting", [ $fname, $lname ]) . "
+            <p>" . $this->tt("email_new_participant_greeting", [
+                // tt() escapes the names, which some callers pass as stored, HTML-escaped (issue #128)
+                html_entity_decode($fname, ENT_QUOTES),
+                html_entity_decode($lname, ENT_QUOTES)
+            ]) . "
             <br>" . $this->tt("email_new_participant_message1") . "
             <br>" . $this->tt("email_new_participant_message2") . " <strong>$username</strong>
             <br>" . $this->tt("email_new_participant_message3") . "</p>

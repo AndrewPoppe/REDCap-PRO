@@ -316,11 +316,27 @@ test.describe('the action tag list', () => {
 });
 
 test.describe('participant names that need escaping', () => {
-    test.fixme('a participant with an apostrophe in the name is filled in as written', async ({ adminPage, snap }) => {
-        // Module bug: src/classes/ParticipantHelper.php:160-161
-        // Expected: the last name field and the saved record hold "O'Brien...". Actual: they hold
-        // "O&#039;Brien...": names are HTML-escaped when they are stored (ParticipantHelper.php:160-161,
-        // register.php:75-81) and Instrument.php:145-155 copies the stored value into the field.
+    test('a name with HTML or JavaScript escapes is listed as text and does not run as script', async ({ adminPage, snap }) => {
+        // The picker used to be built as HTML inside a JavaScript string literal, where "\u003c"
+        // in a name turned into "<" and became markup on the page
+        const firstName = '\\u003cimg src=x onerror=window.__rcproInjected=1\\u003e';
+        const lastName = `<b>Bold</b> & "Quoted"${unique()}`;
+        const participant = await registerParticipant(adminPage, project.pid, { firstName, lastName, enroll: true, dag: 'Unassigned' });
+        const record = unique('rec-');
+
+        await openStaffForm(adminPage, record);
+        expect(await adminPage.evaluate(() => window.__rcproInjected)).toBeUndefined();
+        await openPicker(adminPage);
+        await expect(pickerEntries(adminPage).filter({ hasText: participant.username })).toHaveText(entryText(participant));
+        await pickerEntries(adminPage).filter({ hasText: participant.username }).click();
+        await expect(taggedFields(adminPage).fname).toHaveValue(firstName);
+        await expect(taggedFields(adminPage).lname).toHaveValue(lastName);
+        await snap(adminPage, 'escaped name chosen');
+        expect(await adminPage.evaluate(() => window.__rcproInjected)).toBeUndefined();
+    });
+
+    test('a participant with an apostrophe in the name is filled in as written', async ({ adminPage, snap }) => {
+        // Issue #128: names are stored HTML-escaped, and the form used to copy the stored value
         const participant = await registerParticipant(adminPage, project.pid, { firstName: 'Seamus', lastName: `O'Brien${unique()}`, enroll: true, dag: 'Unassigned' });
         const record = unique('rec-');
 

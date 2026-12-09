@@ -326,6 +326,21 @@ test.describe('searching for a participant', () => {
         await snap(page, 'back to the search');
         await expectNotEnrolled(page, participant);
     });
+
+    test('a name with quotes in a search result is shown as typed and does not run as script', async ({ adminPage: page, snap }) => {
+        // The search result used to pass the escaped name to an inline onclick handler, which the
+        // browser decodes before running it, so a quote in the name ended the script's string
+        const firstName = `Quote");window.__rcproInjected=1;//`;
+        const participant = await registerParticipant(page, project.pid, { firstName, lastName: `O'Brien & Sons` });
+        await openEnrollPage(page);
+        await choose(page, participant);
+        await snap(page, 'crafted name chosen');
+
+        expect(await page.evaluate(() => window.__rcproInjected)).toBeUndefined();
+        await expect(page.locator('#fname')).toHaveValue(firstName);
+        await expect(page.locator('#lname')).toHaveValue(`O'Brien & Sons`);
+        await expect(page.locator('#username')).toHaveValue(participant.username);
+    });
 });
 
 test.describe('enrolling a participant', () => {

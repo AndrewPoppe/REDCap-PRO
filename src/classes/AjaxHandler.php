@@ -408,8 +408,28 @@ class AjaxHandler
         } catch ( \Throwable $e ) {
             $this->module->logError('Error fetching participant list', $e);
         } finally {
-            return $this->module->escape($participants);
+            return $this->escapeOnce($participants);
         }
+    }
+
+    /**
+     * HTML-escape the strings in a list of rows exactly once
+     *
+     * Names and emails are stored HTML-escaped, so the framework's escape() would escape them a
+     * second time and the tables would show the entities (issue #128). REDCap::escapeHtml()
+     * decodes before it escapes, so stored and unescaped values both come out escaped once.
+     *
+     * @param array $rows
+     * @return array
+     */
+    private function escapeOnce(array $rows) : array
+    {
+        array_walk_recursive($rows, function (&$value) {
+            if ( is_string($value) ) {
+                $value = \REDCap::escapeHtml($value);
+            }
+        });
+        return $rows;
     }
 
     private function getParticipantsCC()
@@ -422,7 +442,7 @@ class AjaxHandler
         $allProjects = $participantHelper->getAllParticipantProjects();
         $results           = [];
         foreach ( $participants as $participant ) {
-            $participant_clean    = $this->module->escape($participant);
+            $participant_clean    = $this->escapeOnce([ $participant ])[0];
             $rcpro_participant_id = (int) $participant_clean["log_id"];
             $projects = $allProjects[$rcpro_participant_id] ?? [];
             $info_clean = [
@@ -663,7 +683,9 @@ class AjaxHandler
                 $username             = \REDCap::escapeHtml($row["rcpro_username"]);
                 $id                   = \REDCap::escapeHtml($row["log_id"]);
                 $rcpro_participant_id = $id;
-                $hint .= "<div class='searchResult' onclick='RCPRO.populateSelection(\"{$fname}\", \"{$lname}\", \"{$email}\", \"{$id}\", \"{$username}\");'><strong>{$username}</strong> - {$fname} {$lname} - {$email}</div>";
+                // Values go in data attributes, not in an inline script: the browser decodes the
+                // attribute before running it, so escaped quotes would end the script's strings
+                $hint .= "<div class='searchResult' data-fname='{$fname}' data-lname='{$lname}' data-email='{$email}' data-id='{$id}' data-username='{$username}'><strong>{$username}</strong> - {$fname} {$lname} - {$email}</div>";
             }
 
             if ( $hint === "" ) {

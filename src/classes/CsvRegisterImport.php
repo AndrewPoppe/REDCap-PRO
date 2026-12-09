@@ -209,9 +209,9 @@ class CsvRegisterImport
         $html .= '</tr></thead><tbody>';
         foreach ( $this->cleanContents as $row ) {
             $html .= '<tr class="bg-light">';
-            $html .= '<td class="text-center">' . $row['fname'] . '</td>';
-            $html .= '<td class="text-center">' . $row['lname'] . '</td>';
-            $html .= '<td class="text-center">' . $row['email'] . '</td>';
+            $html .= '<td class="text-center">' . \REDCap::escapeHtml($row['fname']) . '</td>';
+            $html .= '<td class="text-center">' . \REDCap::escapeHtml($row['lname']) . '</td>';
+            $html .= '<td class="text-center">' . \REDCap::escapeHtml($row['email']) . '</td>';
             $html .= '<td class="text-center">' . ($row['enroll'] ? 'Yes' : 'No') . '</td>';
             $dagValue = $row['enroll'] ? $row['dag'] : '-';
             if ( (int) $dagValue !== 0 ) {
