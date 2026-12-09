@@ -109,7 +109,8 @@ class CsvEnrollImport
     private function checkEmail(string $email) : void
     {
         $participantHelper = new ParticipantHelper($this->module);
-        if ( !filter_var($email, FILTER_VALIDATE_EMAIL) ) {
+        // Stored addresses are HTML-escaped, so validate the address as typed (#177)
+        if ( !filter_var(html_entity_decode($email, ENT_QUOTES), FILTER_VALIDATE_EMAIL) ) {
             $this->errorMessages[] = "Invalid email address: $email";
             $this->rowValid        = false;
         } elseif ( !$participantHelper->checkEmailExists($email) ) {
@@ -201,7 +202,8 @@ class CsvEnrollImport
         try {
             foreach ( $this->cleanContents as $row ) {
                 $participantHelper    = new ParticipantHelper($this->module);
-                $rcpro_participant    = $participantHelper->getParticipantFromEmail($row['email']);
+                // By username: an address may match more than one participant (issue #177)
+                $rcpro_participant    = $participantHelper->getParticipant($row['username']);
                 $rcpro_participant_id = $rcpro_participant['log_id'];
                 $rcpro_username       = $rcpro_participant['rcpro_username'];
 
@@ -255,7 +257,7 @@ class CsvEnrollImport
         $html .= '</tr></thead><tbody>';
         foreach ( $this->cleanContents as $row ) {
             $participantHelper = new ParticipantHelper($this->module);
-            $participant       = $participantHelper->getParticipantFromEmail($row['email']);
+            $participant       = $participantHelper->getParticipant($row['username']);
             $html .= '<tr class="bg-light">';
             $html .= '<td class="text-center">' . \REDCap::escapeHtml($participant['rcpro_username'] ?? '') . '</td>';
             $html .= '<td class="text-center">' . \REDCap::escapeHtml($participant['fname'] ?? '') . '</td>';

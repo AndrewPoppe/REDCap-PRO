@@ -421,7 +421,7 @@ $module->tt_transferToJavascriptModuleObject();
                                 Swal.fire({
                                     title: window.RCPRO_module.tt("project_manage_participants_enter_new_email", [dataset.fname, dataset.lname]),
                                     input: "email",
-                                    inputPlaceholder: dataset.email,
+                                    inputPlaceholder: $("<textarea>").html(dataset.email).val(),
                                     confirmButtonText: "<?= $module->tt("project_change_email") ?>",
                                     showCancelButton: true,
                                     cancelButtonText: "<?= $module->tt("project_cancel") ?>",

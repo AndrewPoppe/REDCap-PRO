@@ -142,6 +142,17 @@ class CsvEnrollImportTest extends RedcapProTestCase
         $this->assertSame([ [ 'username' => $participant['username'], 'email' => $participant['email'], 'dag' => null ] ], $import->cleanContents);
     }
 
+    public function testParticipantWithAnApostropheInTheirAddressIsFoundByEmail()
+    {
+        // Issue #177
+        $participant = $this->createParticipant("o'neil." . bin2hex(random_bytes(6)) . '@example.org');
+
+        $import = $this->validate("email\n{$participant['email']}");
+
+        $this->assertSame([], $import->errorMessages);
+        $this->assertSame($participant['username'], $import->cleanContents[0]['username']);
+    }
+
     public function testInvalidEmailAddressIsRejected()
     {
         $this->assertRejected("email\nnot-an-address", [

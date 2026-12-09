@@ -606,13 +606,15 @@ test('a CSV export neutralises values that a spreadsheet would run as a formula'
 });
 
 test('a CSV export writes the text the table shows, without escaping it again', async ({ adminPage }) => {
-    // The Register page stores names HTML-escaped (#128), so the table shows "O&#039;Brien"; the
-    // export must not add another level ("O&amp;#039;Brien")
+    // The Register page stores names HTML-escaped (#128) and the table shows them as typed (#178);
+    // the export must not escape them ("O&#039;Brien" or "O&amp;#039;Brien")
     const participant = await registerParticipant(adminPage, project.pid, { firstName: "O'Brien", lastName: 'Smith & Jones' });
     await openLogs(adminPage);
     await searchLogs(adminPage, participant.username);
     const row = rowsWithMessage(adminPage, 'PARTICIPANT');
     const shown = { fname: await cell(row, 'fname').innerText(), lname: await cell(row, 'lname').innerText() };
+    expect(shown.fname.trim()).toBe("O'Brien");
+    expect(shown.lname.trim()).toBe('Smith & Jones');
     const csv = await exportLogs(adminPage, 'csv');
     const participantLine = parseCsv(fs.readFileSync(csv.path, 'utf8')).find((r) => r[1] === 'PARTICIPANT');
     expect(participantLine?.[LOG_COLUMNS.indexOf('fname')]).toBe(shown.fname.trim());
@@ -628,16 +630,17 @@ test('a participant name that looks like HTML is shown as inert text in the tabl
     await searchLogs(adminPage, participant.username);
     const row = rowsWithMessage(adminPage, 'PARTICIPANT');
     await expect(row).toHaveCount(1);
-    // The Register page stores names HTML-escaped and the table escapes again, so the entities show
-    await expect(cell(row, 'fname')).toHaveText('&lt;script&gt;window.__rcproXss = 1&lt;/script&gt;');
-    await expect(cell(row, 'lname')).toHaveText('&lt;img src=x onerror=&quot;window.__rcproXss = 2&quot;&gt;');
+    // The Register page stores names HTML-escaped and the table escapes them only once (#178),
+    // so the name shows as typed and stays text
+    await expect(cell(row, 'fname')).toHaveText('<script>window.__rcproXss = 1</script>');
+    await expect(cell(row, 'lname')).toHaveText('<img src=x onerror="window.__rcproXss = 2">');
     await expect(adminPage.locator('#RCPRO_TABLE tbody img, #RCPRO_TABLE tbody script')).toHaveCount(0);
     await snap(adminPage, 'html-like name in the table');
 
     await row.click();
     const details = swal(adminPage).locator('.swal2-html-container');
-    await expect(details).toContainText('fname: &lt;script&gt;window.__rcproXss = 1&lt;/script&gt;');
-    await expect(details).toContainText('lname: &lt;img src=x onerror=&quot;window.__rcproXss = 2&quot;&gt;');
+    await expect(details).toContainText('fname: <script>window.__rcproXss = 1</script>');
+    await expect(details).toContainText('lname: <img src=x onerror="window.__rcproXss = 2">');
     await expect(details.locator('img, script')).toHaveCount(0);
     await snap(adminPage, 'html-like name in the dialog');
     expect(await adminPage.evaluate(() => /** @type {any} */ (window).__rcproXss)).toBeUndefined();

@@ -85,8 +85,10 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
     }
 
     // Validate email
-    $param_email = \REDCap::escapeHtml(trim($_POST["REDCapPRO_Email"]));
-    if ( empty($param_email) || !filter_var($param_email, FILTER_VALIDATE_EMAIL) ) {
+    // Checked as typed: the escaped form of an address with ' or & is not a valid address (issue #177)
+    $typed_email = trim((string) $_POST["REDCapPRO_Email"]);
+    $param_email = \REDCap::escapeHtml($typed_email);
+    if ( empty($param_email) || !filter_var($typed_email, FILTER_VALIDATE_EMAIL) ) {
         $email_err = $module->tt("project_register_email_error");
         $any_error = true;
     } else {

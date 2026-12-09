@@ -122,6 +122,27 @@ class CsvRegisterImportTest extends RedcapProTestCase
         );
     }
 
+    public function testEmailAddressWithAnApostropheIsAccepted()
+    {
+        // Issue #177: the escaped form (o&#039;brien@...) is not a valid address
+        $email  = "o'brien." . bin2hex(random_bytes(6)) . '@example.org';
+        $import = $this->validate("fname,lname,email\nA,B,{$email}");
+
+        $this->assertSame([], $import->errorMessages);
+        $this->assertCount(1, $import->cleanContents);
+    }
+
+    public function testRegisteredAddressWithAnApostropheIsRejected()
+    {
+        $participant = $this->createParticipant("o'hara." . bin2hex(random_bytes(6)) . '@example.org');
+        $escaped     = \REDCap::escapeHtml($participant['email']);
+
+        $this->assertRejected(
+            "fname,lname,email\nA,B,{$participant['email']}",
+            [ "Email address already exists: {$escaped}", 'There were no valid rows in the import file' ]
+        );
+    }
+
     public function testEmailAddressRepeatedInTheFileIsRejected()
     {
         $email = $this->newEmail();

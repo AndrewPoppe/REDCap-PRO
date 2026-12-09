@@ -47,7 +47,8 @@ class APIParticipantEnroll extends APIHandler
                     $this->valid           = false;
                     continue;
                 }
-                $email = $participantHelper->getEmail($rcpro_participant_id);
+                // Stored HTML-escaped; the messages are JSON, so use the address as typed (issue #177)
+                $email = $this->module->asEmailAddress($participantHelper->getEmail($rcpro_participant_id));
             } else {
                 $rcpro_participant_id = $participantHelper->getParticipantIdFromEmail($email);
                 if ( $rcpro_participant_id === null ) {
@@ -68,8 +69,8 @@ class APIParticipantEnroll extends APIHandler
 
             $dag = (int) trim((string) ($user['dag'] ?? ''));
             $this->checkDag($dag);
-            $this->checkEnrollment($email);
-            $this->checkActiveStatus($email);
+            $this->checkEnrollment((int) $rcpro_participant_id, $email);
+            $this->checkActiveStatus((int) $rcpro_participant_id, $email);
 
 
             if ( !$this->userValid ) {
@@ -144,10 +145,9 @@ class APIParticipantEnroll extends APIHandler
         }
     }
 
-    private function checkActiveStatus(string $email)
+    private function checkActiveStatus(int $rcpro_participant_id, string $email)
     {
         $participantHelper    = new ParticipantHelper($this->module);
-        $rcpro_participant_id = $participantHelper->getParticipantIdFromEmail($email);
         $active               = $participantHelper->isParticipantActive($rcpro_participant_id);
         if ( !$active ) {
             $this->errorMessages[] = "Participant is not active: " . $email;
@@ -155,10 +155,9 @@ class APIParticipantEnroll extends APIHandler
         }
     }
 
-    private function checkEnrollment(string $email)
+    private function checkEnrollment(int $rcpro_participant_id, string $email)
     {
         $participantHelper    = new ParticipantHelper($this->module);
-        $rcpro_participant_id = $participantHelper->getParticipantIdFromEmail($email);
         $projectHelper        = new ProjectHelper($this->module);
         $rcpro_project_id     = $projectHelper->getProjectIdFromPID($this->project->getProjectId());
         $enrolled             = $participantHelper->enrolledInProject($rcpro_participant_id, $rcpro_project_id);

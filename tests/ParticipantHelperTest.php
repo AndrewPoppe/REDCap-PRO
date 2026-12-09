@@ -250,6 +250,42 @@ class ParticipantHelperTest extends RedcapProTestCase
         $this->assertCount(1, $this->findLogs('Refused invalid email address change'));
     }
 
+    public function testAnAddressWithAnApostropheIsFoundAsTyped()
+    {
+        // Issue #177: addresses are stored escaped, and lookups used to compare the typed address
+        $email    = "o'brien." . uniqid() . "@example.org";
+        $username = $this->helper->createParticipant($email, 'Ann', 'Lee');
+        $id       = $this->helper->getParticipantIdFromUsername($username);
+
+        $this->assertTrue($this->helper->checkEmailExists($email));
+        $this->assertEquals($id, $this->helper->getParticipantIdFromEmail($email));
+        $this->assertSame($username, $this->helper->getParticipantFromEmail($email)['rcpro_username']);
+        $this->assertSame($username, $this->helper->searchParticipants($email)->fetch_assoc()['rcpro_username']);
+        $this->assertSame($email, $this->module->asEmailAddress($this->helper->getEmail($id)));
+    }
+
+    public function testAChangedAddressIsStoredLikeANewOneAndFoundAsTyped()
+    {
+        $p     = $this->createParticipant();
+        $email = "o'brien." . uniqid() . "@example.org";
+
+        $this->helper->changeEmailAddress($p['id'], $email);
+
+        $this->assertSame(\REDCap::escapeHtml($email), $this->helper->getEmail($p['id']));
+        $this->assertTrue($this->helper->checkEmailExists($email));
+        $this->assertEquals($p['id'], $this->helper->getParticipantIdFromEmail($email));
+    }
+
+    public function testAnAddressStoredAsTypedByAnEarlierVersionIsStillFound()
+    {
+        $p     = $this->createParticipant();
+        $email = "o'brien." . uniqid() . "@example.org";
+        $this->module->query("UPDATE redcap_external_modules_log_parameters SET value = ? WHERE log_id = ? AND name = 'email'", [ $email, $p['id'] ]);
+
+        $this->assertTrue($this->helper->checkEmailExists($email));
+        $this->assertEquals($p['id'], $this->helper->getParticipantIdFromEmail(\REDCap::escapeHtml($email)));
+    }
+
     public function testChangeEmailAddressDoesNotCheckWhetherTheAddressIsInUse()
     {
         $first  = $this->createParticipant();
@@ -654,5 +690,24 @@ class ParticipantHelperTest extends RedcapProTestCase
 
         $this->assertTrue($this->helper->setMfaMethodPreference($p['id'], 'authenticator-app'));
         $this->assertSame('authenticator-app', $this->helper->getMfaMethodPreference($p['id']));
+    }
+
+    public function testAnAddressStoredForTwoParticipantsAlwaysFindsTheEscapedOne()
+    {
+        // Before #177 was fixed, a changed address was stored as typed, so one address could end up
+        // stored for two participants (escaped and as typed). Every lookup must pick the same one.
+        $email  = "o'malley." . bin2hex(random_bytes(6)) . '@example.org';
+        $first  = $this->createParticipant($email);
+        $second = $this->createParticipant();
+        $helper = new ParticipantHelper($this->module);
+        // Store the typed form for the second participant, as changeEmailAddress() used to
+        $this->module->query(
+            "UPDATE redcap_external_modules_log_parameters SET value = ? WHERE log_id = ? AND name = 'email'",
+            [ $email, $second['id'] ]
+        );
+
+        $this->assertSame($first['id'], (int) $helper->getParticipantIdFromEmail($email));
+        $this->assertSame($first['username'], $helper->getParticipantFromEmail($email)['rcpro_username']);
+        $this->assertSame($first['id'], (int) $helper->getParticipantIdFromEmail(\REDCap::escapeHtml($email)));
     }
 }

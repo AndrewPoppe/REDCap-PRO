@@ -40,7 +40,8 @@ class ParticipantHelper
         $current_email = $this->getEmail($rcpro_participant_id);
         $SQL           = "UPDATE redcap_external_modules_log_parameters SET value = ? WHERE log_id = ? AND name = 'email'";
         try {
-            $result = $this->module->query($SQL, [ $new_email, $rcpro_participant_id ]);
+            // Stored escaped, like createParticipant() stores addresses (issue #177)
+            $result = $this->module->query($SQL, [ \REDCap::escapeHtml($new_email), $rcpro_participant_id ]);
             if ( $result ) {
 
                 // Links sent to the old address should no longer work
@@ -122,6 +123,21 @@ class ParticipantHelper
     }
 
     /**
+     * The forms an email address can be stored in, for lookups
+     *
+     * Addresses are stored HTML-escaped, like names, but older or changed addresses may be stored as
+     * typed. An address with ' or & therefore has to be looked up in both forms (issue #177).
+     *
+     * @param string $email The address as typed, or as stored
+     * @return string[] Two values, for "(email = ? OR email = ?)"
+     */
+    public static function storedEmailForms(string $email) : array
+    {
+        $asText = html_entity_decode($email, ENT_QUOTES);
+        return [ $asText, \REDCap::escapeHtml($asText) ];
+    }
+
+    /**
      * Determine whether email address already exists in database
      * 
      * @param string $email
@@ -130,9 +146,9 @@ class ParticipantHelper
      */
     public function checkEmailExists(string $email)
     {
-        $SQL = "message = 'PARTICIPANT' AND email = ? AND (project_id IS NULL OR project_id IS NOT NULL)";
+        $SQL = "message = 'PARTICIPANT' AND (email = ? OR email = ?) AND (project_id IS NULL OR project_id IS NOT NULL)";
         try {
-            $result = $this->module->countLogsValidated($SQL, [ $email ]);
+            $result = $this->module->countLogsValidated($SQL, self::storedEmailForms($email));
             return $result > 0;
         } catch ( \Exception $e ) {
             $this->module->logError("Error checking if email exists", $e);
@@ -464,10 +480,10 @@ class ParticipantHelper
         if ( $email === NULL ) {
             return NULL;
         }
-        $SQL = "SELECT log_id, rcpro_username, email, fname, lname, active WHERE message = 'PARTICIPANT' AND email = ? AND (project_id IS NULL OR project_id IS NOT NULL)";
+        $SQL = "SELECT log_id, rcpro_username, email, fname, lname, active WHERE message = 'PARTICIPANT' AND (email = ? OR email = ?) AND (project_id IS NULL OR project_id IS NOT NULL)";
         try {
-            $result = $this->module->selectLogs($SQL, [ $email ]);
-            return $result->fetch_assoc();
+            $result = $this->module->selectLogs($SQL, self::storedEmailForms($email));
+            return self::pickParticipantRow($result, $email);
         } catch ( \Exception $e ) {
             $this->module->logError("Error fetching participant information", $e);
         }
@@ -482,10 +498,10 @@ class ParticipantHelper
      */
     public function getParticipantIdFromEmail(string $email)
     {
-        $SQL = "SELECT log_id WHERE message = 'PARTICIPANT' AND email = ? AND (project_id IS NULL OR project_id IS NOT NULL)";
+        $SQL = "SELECT log_id, email WHERE message = 'PARTICIPANT' AND (email = ? OR email = ?) AND (project_id IS NULL OR project_id IS NOT NULL)";
         try {
-            $result = $this->module->selectLogs($SQL, [ $email ]);
-            return $result->fetch_assoc()["log_id"];
+            $result = $this->module->selectLogs($SQL, self::storedEmailForms($email));
+            return self::pickParticipantRow($result, $email)["log_id"] ?? null;
         } catch ( \Exception $e ) {
             $this->module->logError("Error fetching id from email", $e);
         }
@@ -695,9 +711,9 @@ class ParticipantHelper
         $SQL = "SELECT fname, lname, email, log_id, rcpro_username, active 
                 WHERE message = 'PARTICIPANT' 
                 AND (project_id IS NULL OR project_id IS NOT NULL) 
-                AND (email = ?)";
+                AND (email = ? OR email = ?)";
         try {
-            return $this->module->selectLogs($SQL, [ $search_term ]);
+            return $this->module->selectLogs($SQL, self::storedEmailForms($search_term));
         } catch ( \Exception $e ) {
             $this->module->logError("Error performing livesearch", $e);
         }
@@ -1027,6 +1043,31 @@ class ParticipantHelper
         } catch ( \Throwable $e ) {
             $this->module->logError("Error storing MFA method preference", $e);
         }
+    }
+
+    /**
+     * Picks one participant from the rows that match an email address.
+     *
+     * Before issue #177 was fixed, one address could be stored for two participants, once
+     * escaped and once as typed. The escaped (current) form wins, then the oldest participant,
+     * so every lookup by that address finds the same participant.
+     *
+     * @param mixed $result the selectLogs() result
+     * @param string $email the address as given to the lookup
+     *
+     * @return array|null
+     */
+    private static function pickParticipantRow($result, string $email) : ?array
+    {
+        $escaped = self::storedEmailForms($email)[1];
+        $best    = null;
+        while ( $row = $result->fetch_assoc() ) {
+            $rank = [ $row["email"] === $escaped ? 0 : 1, (int) $row["log_id"] ];
+            if ( $best === null || $rank < $best[0] ) {
+                $best = [ $rank, $row ];
+            }
+        }
+        return $best[1] ?? null;
     }
 
     /**

@@ -286,8 +286,9 @@ class AjaxHandler
                         $columnSearchText .= " and l." . $column["data"] . " like ?";
                         array_push($columnSearchParameters, $searchVal);
                     } else {
-                        $columnSearchText .= " and l.log_id in (select distinct log_id from redcap_external_modules_log_parameters where name = ? and value like ?) ";
-                        array_push($columnSearchParameters, $column["data"], $searchVal);
+                        // Names and addresses are stored HTML-escaped, so match the term as typed or escaped (#178)
+                        $columnSearchText .= " and l.log_id in (select distinct log_id from redcap_external_modules_log_parameters where name = ? and (value like ? or value like ?)) ";
+                        array_push($columnSearchParameters, $column["data"], $searchVal, \REDCap::escapeHtml($searchVal));
                     }
                 }
             }
@@ -337,9 +338,9 @@ class AjaxHandler
                     array_push($fastQueryParameters, "%$generalSearchTerm%");
                 }
                 $namePlaceholders = implode(",", array_fill(0, count($parameterColumns), "?"));
-                $sql .= " l.log_id in (select log_id from redcap_external_modules_log_parameters where name in ($namePlaceholders) and value like ?)) ";
+                $sql .= " l.log_id in (select log_id from redcap_external_modules_log_parameters where name in ($namePlaceholders) and (value like ? or value like ?))) ";
                 array_push($fastQueryParameters, ...$parameterColumns);
-                array_push($fastQueryParameters, "%$generalSearchTerm%");
+                array_push($fastQueryParameters, "%$generalSearchTerm%", "%" . \REDCap::escapeHtml($generalSearchTerm) . "%");
             }
 
             if ( $columnSearchText !== "" ) {
@@ -365,7 +366,8 @@ class AjaxHandler
 
             
             return [
-                "data"            => $this->module->framework->escape($logs),
+                // Stored values such as names are escaped already: escape once (issue #178)
+                "data"            => $this->escapeOnce($logs),
                 "draw"            => (int) $this->params["draw"],
                 "recordsTotal"    => $totalCountResult,
                 "recordsFiltered" => $countResult

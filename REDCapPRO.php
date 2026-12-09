@@ -944,7 +944,7 @@ class REDCapPRO extends AbstractExternalModule
         $body .= "</p></div></body></html>";
 
         try {
-            return \REDCap::email($new_email, $from, $subject, $body, $old_email);
+            return \REDCap::email($this->asEmailAddress($new_email), $from, $subject, $body, $this->asEmailAddress($old_email));
         } catch ( \Exception $e ) {
             $this->logError("Error sending email reset email", $e);
         }
@@ -1016,7 +1016,7 @@ class REDCapPRO extends AbstractExternalModule
             }
             $body .= "</p></div></body></html>";
 
-            return \REDCap::email($email, $from, $subject, $body);
+            return \REDCap::email($this->asEmailAddress($email), $from, $subject, $body);
         } catch ( \Exception $e ) {
             $this->logError("Error sending new participant email", $e);
         }
@@ -1064,7 +1064,7 @@ class REDCapPRO extends AbstractExternalModule
             }
             $body .= "</p></div></body></html>";
 
-            $result = \REDCap::email($to, $from, $subject, $body);
+            $result = \REDCap::email($this->asEmailAddress($to), $from, $subject, $body);
             $status = $result ? "Sent" : "Failed to send";
 
             // Get current project (or "system" if initiated in the control center)
@@ -1127,7 +1127,7 @@ class REDCapPRO extends AbstractExternalModule
         $body .= "</p></div></body></html>";
 
         try {
-            return \REDCap::email($email, $from, $subject, $body);
+            return \REDCap::email($this->asEmailAddress($email), $from, $subject, $body);
         } catch ( \Exception $e ) {
             $this->logError("Error sending username email", $e);
         }
@@ -1163,7 +1163,7 @@ class REDCapPRO extends AbstractExternalModule
         $body .= "</p></div></body></html>";
 
         try {
-            return \REDCap::email($email, $from, $subject, $body);
+            return \REDCap::email($this->asEmailAddress($email), $from, $subject, $body);
         } catch ( \Exception $e ) {
             $this->logError("Error sending MFA token email", $e);
         }
@@ -1206,7 +1206,7 @@ class REDCapPRO extends AbstractExternalModule
             }
             $body .= "</p></div></body></html>";
 
-            return \REDCap::email($to, $from, $subject, $body);
+            return \REDCap::email($this->asEmailAddress($to), $from, $subject, $body);
         } catch ( \Exception $e ) {
             $this->logError("Error sending Authenticator App information email", $e);
         }
@@ -1229,6 +1229,18 @@ class REDCapPRO extends AbstractExternalModule
         }
     }
 
+    /**
+     * An email address as text, for sending: participants' addresses are stored HTML-escaped,
+     * so an address with ' or & would otherwise be sent to as "&#039;" or "&amp;" (issue #177)
+     *
+     * @param string|null $address
+     * @return string
+     */
+    public function asEmailAddress(?string $address) : string
+    {
+        return html_entity_decode((string) $address, ENT_QUOTES);
+    }
+
     public function sendAutoEnrollNotificationEmail(string $email, $project_id)
     {
         $settings = new ProjectSettings($this);
@@ -1243,7 +1255,7 @@ class REDCapPRO extends AbstractExternalModule
         </div></body></html>";
 
         try {
-            return \REDCap::email($email, $from, $subject, $body);
+            return \REDCap::email($this->asEmailAddress($email), $from, $subject, $body);
         } catch ( \Exception $e ) {
             $this->logError("Error sending auto-enroll notificaiton email", $e);
         }

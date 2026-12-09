@@ -169,7 +169,7 @@ $ui->ShowParticipantHeader($module->framework->tt('mfa_text8'));
         <span style="font-size: large;">
             <?= $resend ? $module->framework->tt("mfa_resend1") : $module->framework->tt("mfa_text1") ?>
             <strong>
-                <?= $participantEmail ?>
+                <?= \REDCap::escapeHtml($participantEmail) ?>
             </strong>
             <br>
             <?= $module->framework->tt("mfa_text2") ?>

@@ -101,7 +101,8 @@ class CsvRegisterImport
     private function checkEmail(string $email) : void
     {
         $participantHelper = new ParticipantHelper($this->module);
-        if ( !filter_var($email, FILTER_VALIDATE_EMAIL) ) {
+        // Stored addresses are HTML-escaped, so validate the address as typed (#177)
+        if ( !filter_var(html_entity_decode($email, ENT_QUOTES), FILTER_VALIDATE_EMAIL) ) {
             $this->errorMessages[] = "Invalid email address: $email";
             $this->rowValid        = false;
         } elseif ( $participantHelper->checkEmailExists($email) ) {
