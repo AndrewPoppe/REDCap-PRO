@@ -481,33 +481,91 @@ class AjaxHandler
             throw new REDCapProException("You must be an admin to view this page");
         }
 
-        $redcap_project_ids = $this->module->framework->getProjectsWithModuleEnabled();
-        $results            = [];
-        foreach ( $redcap_project_ids as $id ) {
-            $thisProject                = new Project($this->module, $id);
-            $projectHelper              = new ProjectHelper($this->module);
-            $rcpro_project_id           = $projectHelper->getProjectIdFromPID($thisProject->redcap_pid);
-            $project_rcpro_home         = $this->module->getUrl("src/home.php?pid={$id}");
-            $project_rcpro_manage       = $this->module->getUrl("src/manage.php?pid={$id}");
-            $project_rcpro_manage_users = $this->module->getUrl("src/manage-users.php?pid={$id}");
-            $project_records            = APP_PATH_WEBROOT_FULL . APP_PATH_WEBROOT . "DataEntry/record_status_dashboard.php?pid={$id}";
-            $allStaff                     = $thisProject->staff["allStaff"] ?? [];
-            $allStaffClean = array_filter($allStaff, function($user) {
-                return $user !== "";
-            });
+        $redcap_project_ids = array_values(array_unique(array_map('intval', $this->module->framework->getProjectsWithModuleEnabled())));
+        if ( empty($redcap_project_ids) ) {
+            return [];
+        }
 
-            $results[] = [
+        // A few queries for all projects instead of several per project: large installs
+        // timed out building this table one project at a time. The id lists are chunked to stay
+        // well below MySQL's limit on placeholders. Roles are read from the settings table
+        // directly, so unit tests must store them with storeSettingInDatabase().
+        $info         = [];
+        $recordCounts = [];
+        $staffCounts  = [];
+        foreach ( array_chunk($redcap_project_ids, 5000) as $chunk ) {
+            $placeholders = implode(",", array_fill(0, count($chunk), "?"));
+
+            $result = $this->module->query(
+                "SELECT project_id, app_title, status, completed_time FROM redcap_projects WHERE project_id IN ($placeholders)",
+                $chunk
+            );
+            while ( $row = $result->fetch_assoc() ) {
+                $info[(int) $row["project_id"]] = $row;
+            }
+
+            $result = $this->module->query(
+                "SELECT project_id, COUNT(record) AS num FROM redcap_record_list WHERE project_id IN ($placeholders) GROUP BY project_id",
+                $chunk
+            );
+            while ( $row = $result->fetch_assoc() ) {
+                $recordCounts[(int) $row["project_id"]] = (int) $row["num"];
+            }
+
+            $result = $this->module->query(
+                "SELECT s.project_id, s.type, s.value FROM redcap_external_module_settings s
+                    JOIN redcap_external_modules m ON m.external_module_id = s.external_module_id
+                    WHERE m.directory_prefix = ? AND s.`key` IN ('managers', 'users', 'monitors') AND s.project_id IN ($placeholders)",
+                array_merge([ $this->module->PREFIX ], $chunk)
+            );
+            while ( $row = $result->fetch_assoc() ) {
+                $staff = in_array($row["type"], [ "json", "json-array" ], true) ? json_decode((string) $row["value"], true) : $row["value"];
+                $staff = array_filter((array) $staff, fn($user) => $user !== "" && $user !== null);
+                $pid   = (int) $row["project_id"];
+                $staffCounts[$pid] = ($staffCounts[$pid] ?? 0) + count($staff);
+            }
+        }
+
+        // The first PROJECT entry for a pid is its REDCapPRO project, as in ProjectHelper::getProjectIdFromPID()
+        $rcproProjectIds = [];
+        $result          = $this->module->selectLogs(
+            "SELECT log_id, pid WHERE message = 'PROJECT' AND (project_id IS NULL OR project_id IS NOT NULL)",
+            []
+        );
+        while ( $row = $result->fetch_assoc() ) {
+            $pid   = (int) $row["pid"];
+            $logId = (int) $row["log_id"];
+            if ( !isset($rcproProjectIds[$pid]) || $logId < $rcproProjectIds[$pid] ) {
+                $rcproProjectIds[$pid] = $logId;
+            }
+        }
+
+        // Active links, counted as Project::getParticipantCount() does
+        $participantCounts = [];
+        $result            = $this->module->selectLogs(
+            "SELECT rcpro_project_id WHERE message = 'LINK' AND active = 1 AND (project_id IS NULL OR project_id IS NOT NULL)",
+            []
+        );
+        while ( $row = $result->fetch_assoc() ) {
+            $rcproProjectId                     = (int) $row["rcpro_project_id"];
+            $participantCounts[$rcproProjectId] = ($participantCounts[$rcproProjectId] ?? 0) + 1;
+        }
+
+        $results = [];
+        foreach ( $redcap_project_ids as $id ) {
+            $rcpro_project_id = $rcproProjectIds[$id] ?? null;
+            $results[]        = [
                 "project_id"                 => $id,
                 "rcpro_project_id"           => $rcpro_project_id,
-                "project_rcpro_home"         => $project_rcpro_home,
-                "project_rcpro_manage"       => $project_rcpro_manage,
-                "project_rcpro_manage_users" => $project_rcpro_manage_users,
-                "project_records"            => $project_records,
-                "title"                      => $thisProject->info["app_title"] ?? "",
-                "status"                     => $thisProject->getStatus(),
-                "participant_count"          => $thisProject->getParticipantCount($rcpro_project_id),
-                "staff_count"                => count($allStaffClean),
-                "record_count"               => $thisProject->getRecordCount()
+                "project_rcpro_home"         => $this->module->getUrl("src/home.php?pid={$id}"),
+                "project_rcpro_manage"       => $this->module->getUrl("src/manage.php?pid={$id}"),
+                "project_rcpro_manage_users" => $this->module->getUrl("src/manage-users.php?pid={$id}"),
+                "project_records"            => APP_PATH_WEBROOT_FULL . APP_PATH_WEBROOT . "DataEntry/record_status_dashboard.php?pid={$id}",
+                "title"                      => $info[$id]["app_title"] ?? "",
+                "status"                     => Project::statusLabel($info[$id] ?? null),
+                "participant_count"          => $participantCounts[$rcpro_project_id] ?? 0,
+                "staff_count"                => $staffCounts[$id] ?? 0,
+                "record_count"               => $recordCounts[$id] ?? 0
             ];
         }
         return $results;

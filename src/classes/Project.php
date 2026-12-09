@@ -54,7 +54,21 @@ class Project
      */
     function getStatus()
     {
-        $status_value = !is_null($this->info["completed_time"]) ? "Completed" : $this->info["status"];
+        return self::statusLabel($this->info);
+    }
+
+    /**
+     * Describes a project's status from its redcap_projects row
+     *
+     * @param array|null $info the row (status and completed_time are used)
+     * @return string
+     */
+    public static function statusLabel(?array $info) : string
+    {
+        if ( $info === null ) {
+            return "Unknown";
+        }
+        $status_value = !is_null($info["completed_time"] ?? null) ? "Completed" : $info["status"];
         switch ($status_value) {
             case 0:
                 $result = "Development";
