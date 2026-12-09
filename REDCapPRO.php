@@ -895,14 +895,15 @@ class REDCapPRO extends AbstractExternalModule
     /**
      * A string as a JavaScript string literal, safe inside an inline script
      *
-     * Translations can contain quotes and line breaks (issue #120)
+     * Translations can contain quotes and line breaks (issue #120). Bytes that are not valid
+     * UTF-8 are replaced, so a badly encoded language file cannot stop the script
      *
      * @param string $value
      * @return string
      */
     public function toJavascriptString(string $value) : string
     {
-        return json_encode($value, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE);
+        return json_encode($value, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     /**

@@ -504,31 +504,31 @@ $module->tt_transferToJavascriptModuleObject();
                 title: "<?= $module->tt("project_username") ?>",
                 data: function (row, type, val, meta) {
                     if (row.password_set) {
-                        return `<span style='white-space:nowrap;'><i title='<?= $module->tt("project_manage_participants_password_set") ?>' class='fas fa-solid fa-check-circle' style='margin-left:2px;margin-right:2px;color:<?= $module::$COLORS["green"] ?>;'></i>&nbsp;${row.username}</span>`;
+                        return `<span style='white-space:nowrap;'><i title='<?= htmlspecialchars($module->tt("project_manage_participants_password_set"), ENT_QUOTES) ?>' class='fas fa-solid fa-check-circle' style='margin-left:2px;margin-right:2px;color:<?= $module::$COLORS["green"] ?>;'></i>&nbsp;${row.username}</span>`;
                     } else {
-                        return `<span style='white-space:nowrap;'><i title='<?= $module->tt("project_manage_participants_password_not_set") ?>' class='far ra-regular fa-circle-xmark' style='margin-left:2px;margin-right:2px;color:<?= $module::$COLORS["ban"] ?>;'></i>&nbsp;${row.username}</span>`;
+                        return `<span style='white-space:nowrap;'><i title='<?= htmlspecialchars($module->tt("project_manage_participants_password_not_set"), ENT_QUOTES) ?>' class='far ra-regular fa-circle-xmark' style='margin-left:2px;margin-right:2px;color:<?= $module::$COLORS["ban"] ?>;'></i>&nbsp;${row.username}</span>`;
                     }
                 }
             }];
             if (RCPRO_module.role > 1) {
                 columnDef.push({
-                    title: '<?= $module->tt("project_first_name") ?>',
+                    title: <?= $module->toJavascriptString($module->tt("project_first_name")) ?>,
                     data: 'fname',
                     className: 'dt-center'
                 });
                 columnDef.push({
-                    title: '<?= $module->tt("project_last_name") ?>',
+                    title: <?= $module->toJavascriptString($module->tt("project_last_name")) ?>,
                     data: 'lname',
                     className: 'dt-center'
                 });
                 columnDef.push({
-                    title: '<?= $module->tt("project_email") ?>',
+                    title: <?= $module->toJavascriptString($module->tt("project_email")) ?>,
                     data: 'email'
                 });
             }
             if (RCPRO_module.role > 1 && RCPRO_module.projectHasDags && RCPRO_module.rcpro_user_dag === null) {
                 columnDef.push({
-                    title: '<?= $module->tt("project_dag") ?>',
+                    title: <?= $module->toJavascriptString($module->tt("project_dag")) ?>,
                     data: function (row, type, val, meta) {
                         if (type === 'display') {
                             const select = document.createElement("select");
@@ -587,7 +587,7 @@ $module->tt_transferToJavascriptModuleObject();
                 });
             } else if (RCPRO_module.role > 1 && RCPRO_module.projectHasDags) {
                 columnDef.push({
-                    title: '<?= $module->tt("project_dag") ?>',
+                    title: <?= $module->toJavascriptString($module->tt("project_dag")) ?>,
                     data: 'dag_name',
                     className: 'dt-center'
                 });

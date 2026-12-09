@@ -212,8 +212,8 @@ $module->tt_transferToJavascriptModuleObject();
                                 $selected_lang = $settings["reserved-language-project"];
                                 $selected      = ($lang_code === $selected_lang) || (!isset($selected_lang) && $lang_code === $defaultSystemLanguage) ? "selected" : "";
                                 ?>
-                                <option value="<?= $lang_code ?>" <?= $selected ?>>
-                                    <?= $lang_code ?>
+                                <option value="<?= htmlspecialchars($lang_code, ENT_QUOTES) ?>" <?= $selected ?>>
+                                    <?= htmlspecialchars($lang_code, ENT_QUOTES) ?>
                                 </option>
                                 <?php
                             }
@@ -249,11 +249,11 @@ $module->tt_transferToJavascriptModuleObject();
                                 ?>
                             
                                 <tr>
-                                    <th scope="row"><?= $lang_item["code"] ?></th>
+                                    <th scope="row"><?= htmlspecialchars($lang_item["code"], ENT_QUOTES) ?></th>
                                     <td class="d-flex justify-content-center align-items-center">
                                         <div class="form-check form-switch">
                                             <input role="button" class="form-check-input languageChoiceActivityCheckbox" 
-                                                name="languageChoice_<?= $lang_item["code"] ?>" 
+                                                name="languageChoice_<?= htmlspecialchars($lang_item["code"], ENT_QUOTES) ?>" 
                                                 type="checkbox" role="switch" 
                                                 id="switchCheckDefault" <?= $active ?> <?= $activeDisabled ?>>
                                         </div>
@@ -262,12 +262,12 @@ $module->tt_transferToJavascriptModuleObject();
                                         <div class="btn-toolbar justify-content-center" role="toolbar" aria-label="<?= $module->tt("project_settings_lang_actions") ?>">
                                             
                                             <div data-bs-toggle="tooltip" data-bs-title="<?=$editTooltip?>">
-                                                <button type="button" class="btn btn-sm btn-outline-secondary edit-language-btn me-1" data-lang-code="<?= $lang_item["code"] ?>" <?= $builtIn ? "disabled" : "" ?>>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary edit-language-btn me-1" data-lang-code="<?= htmlspecialchars($lang_item["code"], ENT_QUOTES) ?>" <?= $builtIn ? "disabled" : "" ?>>
                                                     <i class="fas fa-pencil"></i>
                                                 </button>
                                             </div>
                                             <div data-bs-toggle="tooltip" data-bs-title="<?=$module->tt("project_settings_lang_copy")?>">
-                                                <button type="button" class="btn btn-sm btn-outline-secondary copy-language-btn me-1" data-lang-code="<?= $lang_item["code"] ?>" data-lang-builtIn=<?= $builtIn ? "true" : "false" ?>>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary copy-language-btn me-1" data-lang-code="<?= htmlspecialchars($lang_item["code"], ENT_QUOTES) ?>" data-lang-builtIn=<?= $builtIn ? "true" : "false" ?>>
                                                     <i class="fas fa-copy"></i>
                                                 </button>
                                             </div>
@@ -276,12 +276,12 @@ $module->tt_transferToJavascriptModuleObject();
                                                     <i class="fas fa-download"></i>
                                                 </button>
                                                 <ul class="dropdown-menu">
-                                                    <li><a class="dropdown-item download-language-btn" href="#" data-lang-code="<?= $lang_item["code"] ?>" data-format="json"><i class="fa-light fa-file-brackets-curly"></i> <?= $module->tt("project_settings_lang_json_format") ?></a></li>
-                                                    <li><a class="dropdown-item download-language-btn" href="#" data-lang-code="<?= $lang_item["code"] ?>" data-format="ini"><i class="fa-light fa-file-lines"></i> <?= $module->tt("project_settings_lang_ini_format") ?></a></li>
+                                                    <li><a class="dropdown-item download-language-btn" href="#" data-lang-code="<?= htmlspecialchars($lang_item["code"], ENT_QUOTES) ?>" data-format="json"><i class="fa-light fa-file-brackets-curly"></i> <?= $module->tt("project_settings_lang_json_format") ?></a></li>
+                                                    <li><a class="dropdown-item download-language-btn" href="#" data-lang-code="<?= htmlspecialchars($lang_item["code"], ENT_QUOTES) ?>" data-format="ini"><i class="fa-light fa-file-lines"></i> <?= $module->tt("project_settings_lang_ini_format") ?></a></li>
                                                 </ul>
                                             </div>
                                             <div data-bs-toggle="tooltip" data-bs-title="<?=$deleteTooltip?>">
-                                                <button type="button" class="btn btn-sm btn-outline-danger delete-language-btn" data-lang-code="<?= $lang_item["code"] ?>" <?= $builtIn ? "disabled" : "" ?>>
+                                                <button type="button" class="btn btn-sm btn-outline-danger delete-language-btn" data-lang-code="<?= htmlspecialchars($lang_item["code"], ENT_QUOTES) ?>" <?= $builtIn ? "disabled" : "" ?>>
                                                     <i class="fas fa-trash"></i>
                                                 </button>
                                             </div>
@@ -1046,7 +1046,8 @@ $module->tt_transferToJavascriptModuleObject();
                 const languageCode = this.dataset.langCode;
                 Swal.fire({
                     title: "<?= $module->tt("project_are_you_sure") ?>",
-                    html: window.rcpro_module.tt("project_settings_delete_warning", languageCode),
+                    // The code is data: escape it for the dialog's HTML
+                    html: window.rcpro_module.tt("project_settings_delete_warning", $("<div>").text(languageCode).html()),
                     showCancelButton: true,
                     focusConfirm: false,
                     focusCancel: true,

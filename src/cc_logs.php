@@ -130,7 +130,7 @@ $module->tt_transferToJavascriptModuleObject();
                     },
                     'spacer',
                     {
-                        text: '<?= $module->tt("cc_restore_default") ?>',
+                        text: <?= $module->toJavascriptString($module->tt("cc_restore_default")) ?>,
                         action: function (e, dt, node, config) {
                             dt.state.clear();
                             window.location.reload();

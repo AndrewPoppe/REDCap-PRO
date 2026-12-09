@@ -109,6 +109,12 @@ class AjaxHandler
             if (isset($builtInLanguages[$languageCode])) {
                 throw new REDCapProException("Cannot overwrite built-in language: " . $languageCode);
             }
+            // A new code is shown on the settings page and in the language menus: letters, digits,
+            // spaces and a few punctuation marks only. Existing languages can still be edited.
+            $isExisting = is_string($languageCode) && array_key_exists($languageCode, $language->getLanguages(false));
+            if ( !$isExisting && (!is_string($languageCode) || preg_match('/^[\p{L}\p{N}][\p{L}\p{N} _.()\-]{0,63}$/u', $languageCode) !== 1) ) {
+                throw new REDCapProException("Language codes may only contain letters, digits, spaces and _ . - ( )");
+            }
             // $language->setLanguageActiveStatus($languageCode, false);
             $language->setLanguageStrings($languageCode, $languageStrings, $direction);
             return [ 'status' => 'ok' ];

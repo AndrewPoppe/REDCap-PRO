@@ -558,6 +558,35 @@ test.describe('language chooser for participants', () => {
     });
 });
 
+test.describe('staff pages in a language with apostrophes', () => {
+    /** @type {import('../fixtures/rcpro').TestProject} */
+    let project;
+
+    test.beforeAll(async ({ browser }) => {
+        project = await newProject(browser, 'Languages French default');
+        await asAdmin(browser, (adminPage) => saveModuleSettings(adminPage, project.pid, { 'reserved-language-project': 'Français' }));
+    });
+
+    // Issue #120: translated texts used to be written into single-quoted JavaScript strings on
+    // these pages too, and the French texts have apostrophes ("Groupe d'accès aux données")
+    for (const [page, check] of [
+        ['src/manage', (/** @type {import('@playwright/test').Page} */ p) => expect(p.locator('#RCPRO_TABLE thead')).toContainText(FR.project_dag)],
+        ['src/manage-users', (/** @type {import('@playwright/test').Page} */ p) => expect(p.locator('#RCPRO_TABLE thead')).toContainText(FR.project_username)],
+        ['src/enroll', null],
+        ['src/logs', null],
+    ]) {
+        test(`${page} runs its scripts in French`, async ({ adminPage }) => {
+            /** @type {string[]} */
+            const errors = [];
+            adminPage.on('pageerror', (error) => errors.push(error.message));
+            await adminPage.goto(moduleUrl(page, { pid: project.pid }));
+            await adminPage.waitForLoadState('networkidle');
+            if (check) await check(adminPage);
+            expect(errors).toEqual([]);
+        });
+    }
+});
+
 test.describe('project default language', () => {
     /** @type {import('../fixtures/rcpro').TestProject} */
     let project;
