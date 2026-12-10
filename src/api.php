@@ -6,6 +6,10 @@ namespace YaleREDCap\REDCapPRO;
 
 // This is an API endpoint that can be used to register and enroll participants
 // It is NOAUTH and No CSRF, so API token is required
+
+// Every answer is a JSON document; REDCap would otherwise send it as text/html
+header('Content-Type: application/json; charset=utf-8');
+
 try {
 
     $action = filter_input(INPUT_POST, 'action', FILTER_SANITIZE_FULL_SPECIAL_CHARS);

@@ -23,8 +23,10 @@ const {
     ROLE,
     SUBJECT,
     USERNAME_PATTERN,
+    unique,
     uniqueEmail,
     createTestProject,
+    registerParticipant,
     setPassword,
     loginOnSurvey,
     moduleLogRows,
@@ -537,6 +539,18 @@ test.describe('enroll', () => {
         const [username] = await registerViaApi(mail, [participant]);
         const result = await api(project.token, 'enroll', [{ username }]);
         expectRefusedPayload(result, [`Participant already enrolled in project: ${participant.email}`, TEXT.noValidUsers]);
+    });
+
+    test('an already enrolled participant found by username is named by their email as stored, in a JSON response', async ({ adminPage }) => {
+        // Addresses are stored HTML-escaped; the payload's own values are escaped too, so all
+        // the messages name addresses the same way
+        const participant = await registerParticipant(adminPage, project.pid, { email: `o'brien.${unique()}@example.org`, enroll: true });
+        const response = await fetch(API_URL, { method: 'POST', body: new URLSearchParams({ token: project.token, action: 'enroll', data: JSON.stringify([{ username: participant.username }]) }) });
+        expect(response.headers.get('content-type')).toMatch(/^application\/json/);
+        expectRefusedPayload(parseBody(await response.text()), [
+            `Participant already enrolled in project: ${participant.email.replaceAll("'", '&#039;')}`,
+            TEXT.noValidUsers,
+        ]);
     });
 
     test('a disenrolled participant can be enrolled again', async ({ adminPage, mail, snap }) => {

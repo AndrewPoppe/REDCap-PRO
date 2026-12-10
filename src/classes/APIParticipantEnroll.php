@@ -47,8 +47,9 @@ class APIParticipantEnroll extends APIHandler
                     $this->valid           = false;
                     continue;
                 }
-                // Stored HTML-escaped; the messages are JSON, so use the address as typed (issue #177)
-                $email = $this->module->asEmailAddress($participantHelper->getEmail($rcpro_participant_id));
+                // Kept HTML-escaped as stored, like the addresses given in the payload (which
+                // APIHandler escapes): the messages go back in the response as they are
+                $email = (string) $participantHelper->getEmail($rcpro_participant_id);
             } else {
                 $rcpro_participant_id = $participantHelper->getParticipantIdFromEmail($email);
                 if ( $rcpro_participant_id === null ) {
