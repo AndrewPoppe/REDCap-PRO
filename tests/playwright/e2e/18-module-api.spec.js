@@ -548,7 +548,7 @@ test.describe('enroll', () => {
         const response = await fetch(API_URL, { method: 'POST', body: new URLSearchParams({ token: project.token, action: 'enroll', data: JSON.stringify([{ username: participant.username }]) }) });
         expect(response.headers.get('content-type')).toMatch(/^application\/json/);
         expectRefusedPayload(parseBody(await response.text()), [
-            `Participant already enrolled in project: ${participant.email.replace("'", '&#039;')}`,
+            `Participant already enrolled in project: ${participant.email.replaceAll("'", '&#039;')}`,
             TEXT.noValidUsers,
         ]);
     });
