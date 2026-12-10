@@ -82,6 +82,18 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
     try {
         // Validate credentials
         if ( empty($username_err) && empty($password_err) ) {
+            // Every refused login gets the same answer, whether or not the account exists, with the
+            // attempts left for this IP address only (GHSA-xqm3-cmr7-jpp9)
+            $failedLoginMessage = function (string $ip) use ($Login, $settings, $module) : string {
+                $remainingAttempts = $settings->getLoginAttempts() - $Login->checkAttempts(NULL, $ip);
+                if ( $remainingAttempts <= 0 ) {
+                    return $module->tt("login_err5") . "<br>" . $module->tt("login_err6", $settings->getLockoutDurationSeconds());
+                }
+                return $module->tt("login_err5") . "<br>" . $module->tt("login_err7", $remainingAttempts);
+            };
+            // Checked when there is no password to check, so that the answer takes as long
+            $dummyHash = '$2y$12$biC29mVuSga0yMZfEESN..kpS.uUZ.MpH/efrQfRRPTFRer2k7OOW';
+
             // Check that IP is not locked out
             $ip            = $Login->getIPAddress();
             $lockout_ts_ip = $Login->checkIpLockedOut($ip);
@@ -99,19 +111,16 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
             } elseif ( !$usernameExists && !($emailExists && $emailLoginsAllowed) ) {
 
                 // Username/email doesn't exist, display a generic error message
+                password_verify($password, $dummyHash);
                 $Login->incrementFailedIp($ip);
-                $attempts          = $Login->checkAttempts(NULL, $ip);
-                $remainingAttempts = $settings->getLoginAttempts() - $attempts;
                 $module->logEvent("Login Attempted - Username/Email does not exist", [
                     "rcpro_ip"       => $ip,
                     "rcpro_username" => $usernameExists ? $username : "",
                     "rcpro_email"    => $emailExists ? $username : ""
                 ]);
-                if ( $remainingAttempts <= 0 ) {
-                    $login_err = $module->tt("login_err5") . "<br>" . $module->tt("login_err6", $settings->getLockoutDurationSeconds());
+                $login_err = $failedLoginMessage($ip);
+                if ( $Login->checkIpLockedOut($ip) !== FALSE ) {
                     $module->logEvent("IP LOCKOUT", [ "rcpro_ip" => $ip ]);
-                } else {
-                    $login_err = $module->tt("login_err5") . "<br>" . $module->tt("login_err7", $remainingAttempts);
                 }
 
                 // --> USERNAME/EMAIL EXISTS
@@ -123,24 +132,29 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
                 // Check that this username is not locked out
                 $lockout_duration_remaining = $Login->getUsernameLockoutDuration($participant["log_id"]);
                 if ( $lockout_duration_remaining !== FALSE && $lockout_duration_remaining !== NULL ) {
-                    // --> Username is locked out
-                    $login_err = $module->tt("login_err3") . "<br>" . $module->tt("login_err4", $lockout_duration_remaining);
+                    // --> Username is locked out: refused even with the right password, with the
+                    // answer an unknown account gets
+                    password_verify($password, empty($stored_hash) ? $dummyHash : $stored_hash);
+                    $Login->incrementFailedIp($ip);
                     $module->logEvent("Login Attempted - Username Locked Out", [
                         "rcpro_ip"             => $ip,
                         "rcpro_username"       => $participant["rcpro_username"],
                         "rcpro_email"          => $participant["email"],
                         "rcpro_participant_id" => $participant["log_id"]
                     ]);
+                    $login_err = $failedLoginMessage($ip);
 
                     // Check that there is a stored password hash
                 } else if ( empty($stored_hash) ) {
-                    // --> No password hash exists
-                    // TODO: Give option to resend password email?
+                    // --> No password hash exists: the answer an unknown account gets
+                    password_verify($password, $dummyHash);
+                    $Login->incrementFailedIp($ip);
                     $module->logEvent("No password hash stored.", [
+                        "rcpro_ip"             => $ip,
                         "rcpro_participant_id" => $participant["log_id"],
                         "rcpro_username"       => $participant["rcpro_username"]
                     ]);
-                    $login_err = $module->tt("login_err8");
+                    $login_err = $failedLoginMessage($ip);
 
                     // Verify supplied password is correct
                 } else if ( password_verify($password, $stored_hash) ) {
@@ -193,18 +207,14 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
                     ]);
                     $Login->incrementFailedLogin($participant["log_id"], $participant["rcpro_username"]);
                     $Login->incrementFailedIp($ip);
-                    $attempts          = $Login->checkAttempts($participant["log_id"], $ip);
-                    $remainingAttempts = $settings->getLoginAttempts() - $attempts;
-                    if ( $remainingAttempts <= 0 ) {
-                        $login_err = $module->tt("login_err5") . "<br>" . $module->tt("login_err6", $settings->getLockoutDurationSeconds());
+                    if ( $Login->getUsernameLockoutDuration($participant["log_id"]) ) {
                         $module->logEvent("USERNAME LOCKOUT", [
                             "rcpro_ip"             => $ip,
                             "rcpro_username"       => $participant["rcpro_username"],
                             "rcpro_participant_id" => $participant["log_id"]
                         ]);
-                    } else {
-                        $login_err = $module->tt("login_err5") . "<br>" . $module->tt("login_err7", $remainingAttempts);
                     }
+                    $login_err = $failedLoginMessage($ip);
                 }
             }
         }
