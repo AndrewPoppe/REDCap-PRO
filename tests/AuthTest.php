@@ -5,8 +5,9 @@ require_once __DIR__ . '/RedcapProTestCase.php';
 
 /**
  * The parts of Auth that only read and write the $_SESSION array, plus the MFA helpers.
- * Nothing here starts a PHP session: init(), createSession() and destroySession() need
- * real sessions and cookies and are covered by the end-to-end suite.
+ * Nothing here starts a PHP session: init(), createSession(), destroySession() and the
+ * renewal of the session ID need real sessions and cookies and are covered by the
+ * end-to-end suite.
  */
 class AuthTest extends RedcapProTestCase
 {
@@ -117,6 +118,192 @@ class AuthTest extends RedcapProTestCase
             'string "true"' => [ 'true', false ],
             'null'          => [ null, false ],
         ];
+    }
+
+    // --- New session ID at login and after the second factor (GHSA-g8c6-3wxm-2hpj) ---
+
+    /**
+     * An Auth that notes when it would renew the session ID instead of renewing it, because these
+     * tests cannot start PHP sessions. The renewal itself is covered by the end-to-end suite.
+     */
+    private function authNotingRenewals(bool $headersSent = false, bool $renewalFails = false) : Auth
+    {
+        return new class($this->module->APPTITLE, $headersSent, $renewalFails) extends Auth {
+            /** @var array[] the session values at each renewal */
+            public array $renewals = [];
+            /** @var string|null name of the PHP session the test pretends is active */
+            public ?string $activeSessionName = null;
+            public string $activeSessionId = '';
+            private bool $headersSent;
+            private bool $renewalFails;
+
+            public function __construct($title, bool $headersSent, bool $renewalFails)
+            {
+                parent::__construct($title);
+                $this->headersSent  = $headersSent;
+                $this->renewalFails = $renewalFails;
+            }
+
+            protected function headers_already_sent() : bool
+            {
+                return $this->headersSent;
+            }
+
+            protected function active_session_name() : ?string
+            {
+                return $this->activeSessionName;
+            }
+
+            protected function active_session_id() : string
+            {
+                return $this->activeSessionId;
+            }
+
+            protected function renew_session_id()
+            {
+                if ( $this->renewalFails ) {
+                    throw new REDCapProException("Could not renew the REDCapPRO session ID");
+                }
+                $this->renewals[]      = $_SESSION;
+                $this->activeSessionId = 'new-id-' . count($this->renewals);
+            }
+        };
+    }
+
+    public function testLoginRenewsTheSessionIdBeforeLoggingIn()
+    {
+        $_COOKIE['REDCapPRO_SESSID'] = 'id-known-before-login';
+        $auth                        = $this->authNotingRenewals();
+
+        $auth->set_login_values($this->participantRow());
+
+        $this->assertCount(1, $auth->renewals);
+        $this->assertArrayNotHasKey('REDCapPRO_loggedin', $auth->renewals[0], 'renewed before logging in');
+        $this->assertTrue($auth->is_logged_in());
+    }
+
+    public function testPassingTheSecondFactorRenewsTheSessionIdBeforeRecordingIt()
+    {
+        $_COOKIE['REDCapPRO_SESSID'] = 'id-known-before-login';
+        $auth                        = $this->authNotingRenewals();
+
+        $auth->set_mfa_verified(Auth::MFA_METHOD_AUTHENTICATOR_APP);
+
+        $this->assertCount(1, $auth->renewals);
+        $this->assertArrayNotHasKey('REDCapPRO_mfa_verified_methods', $auth->renewals[0], 'renewed before recording the second factor');
+        $this->assertTrue($auth->is_mfa_method_verified(Auth::MFA_METHOD_AUTHENTICATOR_APP));
+    }
+
+    public function testOnlyACorrectEmailCodeRenewsTheSessionId()
+    {
+        $_COOKIE['REDCapPRO_SESSID'] = 'id-known-before-login';
+        $auth                        = $this->authNotingRenewals();
+        $code                        = $auth->generate_email_mfa_code();
+
+        $this->assertFalse($auth->check_email_mfa_code($this->differentCode($code)));
+        $this->assertCount(0, $auth->renewals, 'wrong code');
+
+        $this->assertTrue($auth->check_email_mfa_code($code));
+        $this->assertCount(1, $auth->renewals, 'correct code');
+    }
+
+    public function testUnknownMfaMethodIsRefusedWithoutRenewingTheSessionId()
+    {
+        $_COOKIE['REDCapPRO_SESSID'] = 'id-known-before-login';
+        $auth                        = $this->authNotingRenewals();
+
+        try {
+            $auth->set_mfa_verified('sms');
+            $this->fail('An unknown MFA method should be refused');
+        } catch ( REDCapProException $e ) {
+            $this->assertCount(0, $auth->renewals);
+        }
+    }
+
+    public function testParticipantIsNotLoggedInWhenTheSessionIdCannotBeRenewed()
+    {
+        $_COOKIE['REDCapPRO_SESSID'] = 'id-known-before-login';
+        $auth                        = $this->authNotingRenewals(false, true);
+
+        try {
+            $auth->set_login_values($this->participantRow());
+            $this->fail('The login should fail without a new session ID');
+        } catch ( REDCapProException $e ) {
+            $this->assertFalse($auth->is_logged_in());
+            $this->assertArrayNotHasKey('username', $_SESSION);
+        }
+    }
+
+    public function testSecondFactorIsNotRecordedWhenTheSessionIdCannotBeRenewed()
+    {
+        $_COOKIE['REDCapPRO_SESSID'] = 'id-known-before-login';
+        $auth                        = $this->authNotingRenewals(false, true);
+
+        try {
+            $auth->set_mfa_verified(Auth::MFA_METHOD_EMAIL);
+            $this->fail('The second factor should not be recorded without a new session ID');
+        } catch ( REDCapProException $e ) {
+            $this->assertFalse($auth->is_mfa_method_verified(Auth::MFA_METHOD_EMAIL));
+        }
+    }
+
+    public function testSessionIdIsNotRenewedAfterOutputHasStarted()
+    {
+        // The new ID could not be sent in a cookie, so the login fails instead
+        $_COOKIE['REDCapPRO_SESSID'] = 'id-known-before-login';
+        $auth                        = $this->authNotingRenewals(true);
+
+        try {
+            $auth->set_login_values($this->participantRow());
+            $this->fail('The login should fail once output has started');
+        } catch ( REDCapProException $e ) {
+            $this->assertCount(0, $auth->renewals);
+            $this->assertFalse($auth->is_logged_in());
+        }
+    }
+
+    public function testSessionIdIsRenewedOnceWhenLoginAndSecondFactorHappenInOneRequest()
+    {
+        // As on a password reset link, or the email code (which records the factor twice)
+        $auth                    = $this->authNotingRenewals();
+        $auth->activeSessionName = 'REDCapPRO_SESSID';
+        $auth->activeSessionId   = 'id-known-before-login';
+
+        $auth->set_login_values($this->participantRow());
+        $auth->set_mfa_verified(Auth::MFA_METHOD_EMAIL);
+        $auth->set_mfa_verified(Auth::MFA_METHOD_EMAIL);
+
+        $this->assertCount(1, $auth->renewals, 'the new ID is known only to this browser');
+        $this->assertTrue($auth->is_logged_in());
+        $this->assertTrue($auth->is_mfa_method_verified(Auth::MFA_METHOD_EMAIL));
+    }
+
+    public function testParticipantIsNotLoggedInWhenAnotherSessionIsActive()
+    {
+        // The login values would go to REDCap's survey session instead of the REDCapPRO session
+        $auth                    = $this->authNotingRenewals();
+        $auth->activeSessionName = 'survey';
+        $auth->activeSessionId   = 'redcap-survey-session-id';
+
+        try {
+            $auth->set_login_values($this->participantRow());
+            $this->fail('The login should fail when the REDCapPRO session is not the active session');
+        } catch ( REDCapProException $e ) {
+            $this->assertCount(0, $auth->renewals);
+            $this->assertFalse($auth->is_logged_in());
+        }
+    }
+
+    public function testWithoutARedcapProSessionThereIsNoSessionIdToRenew()
+    {
+        $auth = $this->authNotingRenewals(true);
+
+        $auth->set_login_values($this->participantRow());
+        $auth->set_mfa_verified(Auth::MFA_METHOD_EMAIL);
+
+        $this->assertCount(0, $auth->renewals);
+        $this->assertTrue($auth->is_logged_in());
+        $this->assertTrue($auth->is_mfa_method_verified(Auth::MFA_METHOD_EMAIL));
     }
 
     // --- Survey URL, hash and link state ---

@@ -383,6 +383,27 @@ async function submitMfaCode(container, code) {
 }
 
 /**
+ * The REDCapPRO_SESSID cookie of a participant's browser, which holds its REDCap-PRO session ID.
+ * The cookie can be given to another browser context with `context.addCookies([cookie])`.
+ * @param {import('@playwright/test').Page} page a participant's page
+ * @returns {Promise<import('@playwright/test').Cookie>}
+ */
+async function participantSessionCookie(page) {
+    const cookie = (await page.context().cookies()).find((candidate) => candidate.name === 'REDCapPRO_SESSID');
+    if (!cookie) throw new Error('The participant\'s browser has no REDCapPRO_SESSID cookie');
+    return cookie;
+}
+
+/**
+ * The attributes of a cookie that the server sets, without its value, to check that a reissued
+ * cookie is set like the one it replaces.
+ * @param {import('@playwright/test').Cookie} cookie
+ */
+function cookieAttributes({ name, domain, path, expires, httpOnly, secure, sameSite }) {
+    return { name, domain, path, expires, httpOnly, secure, sameSite };
+}
+
+/**
  * Open a project's REDCap-PRO Logs page, search it, and return the rows with the given message.
  * @param {import('@playwright/test').Page} staffPage page logged in as a REDCap user who may see the logs
  * @param {number} pid
@@ -457,6 +478,8 @@ module.exports = {
     closeSettingsDialog,
     waitForMfaCode,
     submitMfaCode,
+    participantSessionCookie,
+    cookieAttributes,
     moduleLogRows,
     uniqueClientIp,
     newParticipantContext,

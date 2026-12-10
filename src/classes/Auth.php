@@ -16,6 +16,8 @@ class Auth
     public $APPTITLE;
     public $SESSION_NAME = "REDCapPRO_SESSID";
     private $mfa_duration = 300; // seconds
+    /** @var string|null ID of a REDCapPRO session that this server made in this request */
+    private $issued_session_id = null;
 
     /**
      * constructor
@@ -103,7 +105,16 @@ class Auth
 
     public function createSession()
     {
+        // An ID that REDCap reuses after a redirect-as-POST, or that PHP takes from a cookie
+        // (init() only calls this for an empty one, but PHP may still accept e.g. "0"), is not
+        // new; it is renewed at login like any other ID from the browser (GHSA-g8c6-3wxm-2hpj)
+        $reusedId = $GLOBALS[\System::POST_REDIRECT_SESSION_ID] ?? null;
+        $cookieId = $_COOKIE[$this->SESSION_NAME] ?? null;
         \Session::init($this->SESSION_NAME);
+        $newId = session_id();
+        if ( session_status() === PHP_SESSION_ACTIVE && $newId !== "" && $reusedId === null && $newId !== $cookieId ) {
+            $this->issued_session_id = $newId;
+        }
     }
 
     /**
@@ -120,6 +131,116 @@ class Auth
             \Session::destroy($session_id);
         }
         \Session::deletecookie($this->SESSION_NAME);
+    }
+
+    /**
+     * Gives this browser's REDCapPRO session a new ID, keeping the session's values
+     *
+     * Called when the participant logs in and when the second factor is passed, so that a
+     * session ID learned before then does not give access to the logged-in session
+     * (GHSA-g8c6-3wxm-2hpj). The old ID stops working and the new one is sent in the
+     * REDCapPRO_SESSID cookie, with the same cookie parameters as when the session started.
+     *
+     * The REDCapPRO session must be the active session (as it is after init()). An ID that this
+     * server made in this request (a new session, or one already renewed) is not renewed again:
+     * nobody else can know it. With no session at all and no REDCapPRO cookie there is nothing
+     * to renew.
+     *
+     * @return void
+     * @throws REDCapProException if the ID cannot be renewed; the caller must then not log the participant in
+     */
+    public function regenerate_session_id()
+    {
+        $active_session_name = $this->active_session_name();
+        if ( $active_session_name === $this->SESSION_NAME ) {
+            if ( $this->active_session_id() === $this->issued_session_id ) {
+                return;
+            }
+        } elseif ( $active_session_name !== null ) {
+            // Login values would otherwise be written to another session, such as REDCap's survey session
+            throw new REDCapProException("The REDCapPRO session is not the active session");
+        } else {
+            $session_id = $_COOKIE[$this->SESSION_NAME] ?? null;
+            if ( !is_string($session_id) || $session_id === "" ) {
+                return;
+            }
+        }
+        // The new ID could not reach the browser in a cookie
+        if ( $this->headers_already_sent() ) {
+            throw new REDCapProException("The session ID cannot be renewed after output has started");
+        }
+        $this->renew_session_id();
+        $this->issued_session_id = $this->active_session_id();
+    }
+
+    protected function headers_already_sent() : bool
+    {
+        return headers_sent();
+    }
+
+    /**
+     * @return string|null The name of the active PHP session, or null if no session is active
+     */
+    protected function active_session_name() : ?string
+    {
+        return session_status() === PHP_SESSION_ACTIVE ? session_name() : null;
+    }
+
+    protected function active_session_id() : string
+    {
+        return session_id();
+    }
+
+    /**
+     * Renews the ID of the active REDCapPRO session
+     *
+     * @return void
+     * @throws REDCapProException if the REDCapPRO session is not active or its ID cannot be renewed
+     */
+    protected function renew_session_id()
+    {
+        if ( !$this->is_rcpro_session_active() ) {
+            throw new REDCapProException("The REDCapPRO session is not active");
+        }
+        $this->renew_active_session_id();
+    }
+
+    /**
+     * Gives the active REDCapPRO session a new ID and deletes the old one
+     *
+     * PHP keeps $_SESSION, writes it under the new ID when the session is closed and sends the
+     * new ID in the session cookie.
+     *
+     * @return void
+     * @throws REDCapProException
+     */
+    private function renew_active_session_id()
+    {
+        $old_id = session_id();
+        try {
+            if ( method_exists(\Session::class, 'rotateForAuthentication') ) {
+                // REDCap 17.6.7+: the old ID is retired rather than deleted, so a late write from
+                // another request that still uses it cannot bring it back
+                \Session::rotateForAuthentication();
+                $renewed = true;
+            } else {
+                // REDCap's session handler deletes the old session's row
+                $renewed = session_regenerate_id(true);
+            }
+        } catch ( \Throwable $e ) {
+            $renewed = false;
+        }
+        $new_id = session_id();
+        if ( !$renewed || session_status() !== PHP_SESSION_ACTIVE || $new_id === "" || $new_id === $old_id ) {
+            throw new REDCapProException("Could not renew the REDCapPRO session ID");
+        }
+        // Anything reading this browser's session by its cookie later in this request uses the new ID
+        $_COOKIE[$this->SESSION_NAME] = $new_id;
+    }
+
+    private function is_rcpro_session_active() : bool
+    {
+        return session_status() === PHP_SESSION_ACTIVE && session_name() === $this->SESSION_NAME;
     }
 
     /**
@@ -288,8 +409,19 @@ class Auth
         $_SESSION[$this->APPTITLE . "_survey_link_active"] = $state;
     }
 
+    /**
+     * Logs the participant in to this session
+     *
+     * @param array $participant
+     * @return void
+     * @throws REDCapProException if the session ID cannot be renewed (the participant is then not logged in)
+     */
     public function set_login_values($participant)
     {
+        // A new session ID before anything is written, so the participant is not logged in under
+        // an ID that someone else may know (GHSA-g8c6-3wxm-2hpj)
+        $this->regenerate_session_id();
+
         // Second factors passed for another participant do not count for this one
         $participant_id = $participant["log_id"] ?? $participant["rcpro_participant_id"];
         if ( (int) $participant_id !== (int) ($_SESSION[$this->APPTITLE . "_participant_id"] ?? 0) ) {
@@ -359,15 +491,18 @@ class Auth
      * The methods are kept rather than a single flag, so that each project's MFA settings can be
      * checked against them (see is_mfa_verified_for_project(), GHSA-7w53-j8g4-595v).
      *
+     * The session gets a new ID first (GHSA-g8c6-3wxm-2hpj).
+     *
      * @param string $method One of the MFA_METHOD_* constants
      * @return void
-     * @throws REDCapProException for an unknown method
+     * @throws REDCapProException for an unknown method, or if the session ID cannot be renewed
      */
     public function set_mfa_verified(string $method)
     {
         if ( !in_array($method, [ self::MFA_METHOD_EMAIL, self::MFA_METHOD_AUTHENTICATOR_APP ], true) ) {
             throw new REDCapProException("Invalid MFA method");
         }
+        $this->regenerate_session_id();
         $methods          = $this->get_mfa_verified_methods($_SESSION);
         $methods[$method] = true;
 

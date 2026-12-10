@@ -113,12 +113,15 @@ if ( $verified_participant && $_SERVER["REQUEST_METHOD"] === "POST" ) {
     }
 }
 
+if ( $verified_participant ) {
+    // They have a valid token. Set their Login status to true.
+    // Before any output, because the session gets a new ID, sent in a cookie (GHSA-g8c6-3wxm-2hpj).
+    $auth->set_login_values($verified_participant);
+}
+
 $ui->ShowParticipantHeader($module->tt("create_password_title"));
 
 if ( $verified_participant ) {
-    // They have a valid token. Set their Login status to true.
-    $auth->set_login_values($verified_participant);
-
     $module->logEvent("Participant opened create password page", [
         "rcpro_username" => $verified_participant["rcpro_username"]
     ]);
