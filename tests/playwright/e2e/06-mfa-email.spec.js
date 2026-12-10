@@ -15,9 +15,12 @@ const {
     createParticipant,
     enrollParticipant,
     loginOnSurvey,
+    submitLogin,
     setProjectMfa,
     waitForMfaCode,
     submitMfaCode,
+    participantSessionCookie,
+    cookieAttributes,
     moduleLogRows,
     unique,
 } = require('../fixtures/rcpro');
@@ -300,6 +303,82 @@ test.describe('the security code email', () => {
         await expect(participantPage).toHaveURL(/page=src%2Fmfa/);
         await expect(feedback(participantPage)).toHaveText(TEXT.tooMuch);
         await snap(participantPage, 'right code refused');
+    });
+});
+
+// GHSA-g8c6-3wxm-2hpj: a session ID learned before the login or before the code must not open the survey
+test.describe('session ID at login', () => {
+    test('the session gets a new ID after the password and again after the code, and neither earlier ID opens the survey', async ({ adminPage, participantPage, newParticipantPage, snap }) => {
+        const participant = await createParticipant(adminPage, project.pid);
+        const page = participantPage;
+        await page.goto(project.surveyUrl);
+        await expect(page).toHaveURL(/page=src%2Flogin/);
+        const beforeLogin = await participantSessionCookie(page);
+
+        const since = Date.now();
+        await submitLogin(page, participant.username, config.participantPassword);
+        await expect(page).toHaveURL(/page=src%2Fmfa/);
+        await expect(emailPanel(page)).toBeVisible();
+        const beforeCode = await participantSessionCookie(page);
+        expect(beforeCode.value).not.toBe(beforeLogin.value);
+
+        const { code } = await waitForMfaCode(participant.email, since);
+        await submitMfaCode(emailPanel(page), code);
+        await expectSurvey(page, participant);
+        const afterCode = await participantSessionCookie(page);
+        expect(afterCode.value).not.toBe(beforeCode.value);
+        expect(afterCode.value).not.toBe(beforeLogin.value);
+        // The new cookie is set like the old one
+        expect(cookieAttributes(afterCode)).toEqual(cookieAttributes(beforeLogin));
+        await snap(page, 'survey after the code');
+
+        // Another browser with either earlier ID is not logged in: not even to the 2-Step Login page
+        for (const { label, cookie } of [{ label: 'before the login', cookie: beforeLogin }, { label: 'before the code', cookie: beforeCode }]) {
+            const other = await newParticipantPage();
+            await other.context().addCookies([cookie]);
+            await other.goto(project.surveyUrl);
+            await expect(other, `session ID from ${label}`).toHaveURL(/page=src%2Flogin/);
+            await expect(other.locator('h2.title')).toHaveText('Login');
+        }
+
+        // The participant's own session kept its values under the new ID
+        await page.goto(project.surveyUrl);
+        await expectSurvey(page, participant);
+    });
+
+    // Opening a reset link logs the participant in and passes the second factor with no other input
+    test('opening a password reset link gives the session a new ID, and the ID from before does not open the survey', async ({ adminPage, participantPage, newParticipantPage, mail, snap }) => {
+        const participant = await createParticipant(adminPage, project.pid);
+        await mail.deleteTo(participant.email);
+        const page = participantPage;
+        await page.goto(project.surveyUrl);
+        await expect(page).toHaveURL(/page=src%2Flogin/);
+        const before = await participantSessionCookie(page);
+
+        await page.goto(moduleUrl('src/forgot-password', { pid: project.pid, noAuth: true }));
+        await page.locator('input[name="username"]').fill(participant.username);
+        await page.locator('input[type="submit"]').click();
+        await expect(page.getByText(TEXT.resetRequested)).toBeVisible();
+        const resetEmail = await mail.waitForEmail({ to: participant.email, subject: SUBJECT.ACCOUNT });
+        const link = /** @type {string} */ (resetEmail.links.find((href) => href.includes('reset-password')));
+        expect((await participantSessionCookie(page)).value, 'the reset request does not log in').toBe(before.value);
+
+        await page.goto(link);
+        await expect(page.locator('input[name="new_password"]')).toBeVisible();
+        const after = await participantSessionCookie(page);
+        expect(after.value).not.toBe(before.value);
+        expect(cookieAttributes(after)).toEqual(cookieAttributes(before));
+        await snap(page, 'reset password page');
+
+        const other = await newParticipantPage();
+        await other.context().addCookies([before]);
+        await other.goto(project.surveyUrl);
+        await expect(other).toHaveURL(/page=src%2Flogin/);
+        await expect(other.locator('h2.title')).toHaveText('Login');
+
+        // The participant's own session is logged in and past the second factor under the new ID
+        await page.goto(project.surveyUrl);
+        await expectSurvey(page, participant);
     });
 });
 

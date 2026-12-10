@@ -108,12 +108,16 @@ if ( $verified_participant && $_SERVER["REQUEST_METHOD"] === "POST" ) {
     }
 }
 
+if ( $verified_participant ) {
+    // They have a valid token, which was emailed to them: that counts as the email code.
+    // Before any output, because the session gets a new ID, sent in a cookie (GHSA-g8c6-3wxm-2hpj).
+    $auth->set_login_values($verified_participant);
+    $auth->set_mfa_verified(Auth::MFA_METHOD_EMAIL);
+}
+
 $ui->ShowParticipantHeader($module->tt("reset_password_title"));
 
 if ( $verified_participant ) {
-    // They have a valid token, which was emailed to them: that counts as the email code.
-    $auth->set_login_values($verified_participant);
-    $auth->set_mfa_verified(Auth::MFA_METHOD_EMAIL);
     ?>
     <div style="text-align: center;">
         <p>

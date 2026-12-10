@@ -28,10 +28,9 @@ $verified_participant = $participantHelper->verifyAuthenticatorAppInfoToken($qst
 $language = new Language($module);
 $language->handleLanguageChangeRequest();
 
-$ui->ShowParticipantHeader($module->tt("mfa_info_page_title"));
-
 if ( $verified_participant ) {
     // They have a valid token, which was emailed to them: that counts as the email code.
+    // Before any output, because the session gets a new ID, sent in a cookie (GHSA-g8c6-3wxm-2hpj).
     $auth->set_login_values($verified_participant);
     $auth->set_mfa_verified(Auth::MFA_METHOD_EMAIL);
 
@@ -40,6 +39,8 @@ if ( $verified_participant ) {
     $rcpro_participant_id = (int) $verified_participant["rcpro_participant_id"];
     $mfa_secret           = $participantHelper->getConfirmedMfaSecret($rcpro_participant_id);
 }
+
+$ui->ShowParticipantHeader($module->tt("mfa_info_page_title"));
 
 if ( !$verified_participant || empty($mfa_secret) ) { ?>
     <div class='red' style="text-align: center;">

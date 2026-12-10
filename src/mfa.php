@@ -129,6 +129,8 @@ if ( $isPost ) {
         }
     } catch ( \Throwable $e ) {
         $module->logError('Error checking MFA', $e);
+        // E.g. the session ID could not be renewed (GHSA-g8c6-3wxm-2hpj): say so rather than show the form again silently
+        $mfa_err = $module->framework->tt("error_generic1") . " " . $module->framework->tt("error_generic2");
     }
 }
 

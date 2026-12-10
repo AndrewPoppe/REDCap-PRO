@@ -3,11 +3,11 @@
  * How long a participant's session lasts and how it ends: the inactivity timeout and its
  * warning dialog on survey pages (src/rcpro_base.js) and the settings that feed them, the
  * logout page (src/logout.php), the session check the survey page polls
- * (src/session_check.php), and the rule that a REDCap user session and a participant
- * session never live side by side in one browser.
+ * (src/session_check.php), the new session ID a participant gets at login, and the rule
+ * that a REDCap user session and a participant session never live side by side in one browser.
  */
 const { test, expect } = require('../fixtures/test');
-const { createTestProject, createParticipant, loginOnSurvey, swal, newParticipantContext, closeSettingsDialog } = require('../fixtures/rcpro');
+const { createTestProject, createParticipant, loginOnSurvey, submitLogin, participantSessionCookie, cookieAttributes, swal, newParticipantContext, closeSettingsDialog } = require('../fixtures/rcpro');
 const { moduleUrl, versionUrl, storageStatePath, getModuleSettings, saveModuleSettings, login } = require('../fixtures/redcap');
 const { config } = require('../fixtures/config');
 
@@ -380,6 +380,39 @@ test.describe('logout page and session check', () => {
         await expectLoggedOutPage(surveyTab);
         await expect(surveyTab.locator('.swal2-popup')).toHaveCount(0);
         await snap(surveyTab, 'survey tab logged out');
+    });
+});
+
+// GHSA-g8c6-3wxm-2hpj: a session ID learned before the login must not give access to the logged-in session
+test.describe('session ID at login', () => {
+    test('logging in gives the participant session a new ID, and the ID from before the login does not open the survey', async ({ participantPage, newParticipantPage, snap }) => {
+        const page = participantPage;
+        await page.goto(project.surveyUrl);
+        await expect(page).toHaveURL(/page=src%2Flogin/);
+        const before = await participantSessionCookie(page);
+
+        await submitLogin(page, participant.username, config.participantPassword);
+        await expect(page).toHaveURL(project.surveyUrl);
+        await expect(page.locator('input[name="favorite_color"]')).toBeVisible();
+        const after = await participantSessionCookie(page);
+        expect(after.value).not.toBe(before.value);
+        // The new cookie is set like the old one
+        expect(cookieAttributes(after)).toEqual(cookieAttributes(before));
+        await snap(page, 'survey after login');
+
+        // Another browser with the ID from before the login is not logged in
+        const other = await newParticipantPage();
+        await other.context().addCookies([before]);
+        expect(await sessionCheck(other)).toEqual({ redcap_session_active: false, redcappro_logged_in: false });
+        await other.goto(project.surveyUrl);
+        await expect(other).toHaveURL(/page=src%2Flogin/);
+        await expect(other.locator('h2.title')).toHaveText('Login');
+        await snap(other, 'old session ID sent to the login page');
+
+        // The participant's own session kept its values under the new ID
+        expect(await sessionCheck(page)).toEqual({ redcap_session_active: false, redcappro_logged_in: true });
+        await page.goto(project.surveyUrl);
+        await expect(page.locator('input[name="favorite_color"]')).toBeVisible();
     });
 });
 
