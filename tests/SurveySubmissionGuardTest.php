@@ -663,7 +663,7 @@ class SurveySubmissionGuardTest extends RedcapProTestCase
 
         $this->useSession($this->session());
         $this->assertSame(SurveySubmissionGuard::MFA_PENDING, $guard->checkSurveyQueue()['status'], 'password only');
-        $this->useSession($this->session([ 'REDCapPRO_mfa_code_verified' => true ]));
+        $this->useSession($this->session([ 'REDCapPRO_mfa_verified_methods' => [ 'email' => true ] ]));
         $this->assertSame(SurveySubmissionGuard::ALLOWED, $guard->checkSurveyQueue()['status'], 'after the second step');
     }
 
