@@ -413,4 +413,31 @@ test.describe('a participant who has passed only the password', () => {
         const records = await project.api.exportRecords();
         expect(records.some((r) => r.favorite_color === color)).toBe(false);
     });
+
+    // The survey queue needs the second login step too (GHSA-p2h9-f9p5-h65p)
+    test('is sent from the survey queue to the 2-Step Login page, and the code leads back to the queue', async ({ adminPage, participantPage, snap }) => {
+        const queueProject = await createTestProject(adminPage, { title: 'MFA email, survey queue', surveyQueue: true });
+        await setProjectMfa(adminPage, queueProject.pid, { mfa: true });
+        const participant = await createParticipant(adminPage, queueProject.pid);
+        const record = unique('rec');
+        await queueProject.api.importRecords([{ record_id: record }]);
+        const link = (await queueProject.api.surveyQueueLink(record)).trim();
+
+        const code = await loginToMfaPage(participantPage, participant, link);
+        await expect(participantPage.locator('#table-survey_queue')).toHaveCount(0);
+        await snap(participantPage, 'waiting for the code');
+
+        const response = await participantPage.request.get(link, { maxRedirects: 0 });
+        expect(response.status()).toBe(302);
+        expect(response.headers().location).toContain('page=src%2Fmfa');
+        expect(await response.text()).not.toContain('table-survey_queue');
+        const queueAlone = await participantPage.request.get(link, { headers: { 'X-Requested-With': 'XMLHttpRequest' }, maxRedirects: 0 });
+        expect(queueAlone.status()).toBe(403);
+        expect(await queueAlone.text()).not.toContain('table-survey_queue');
+
+        await submitMfaCode(emailPanel(participantPage), code);
+        await expect(participantPage).toHaveURL(link);
+        await expect(participantPage.locator('#table-survey_queue')).toContainText('Form 1');
+        await snap(participantPage, 'survey queue after the code');
+    });
 });

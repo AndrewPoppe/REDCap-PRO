@@ -54,6 +54,13 @@ function uniqueEmail(label = 'participant') {
 }
 
 /**
+ * REDCap's survey queue settings (as in a project XML export) that put form_1 in the queue of every record
+ */
+const SURVEY_QUEUE_XML = `\t<redcap:SurveysQueueGroup>
+\t\t<redcap:SurveysQueue survey_id="form_1" event_id="event_1_arm_1" active="1" auto_start="0" condition_andor="AND" condition_logic="[record_id] != ''"/>
+\t</redcap:SurveysQueueGroup>`;
+
+/**
  * @typedef {Object} TestProject
  * @property {number} pid
  * @property {string} title
@@ -80,6 +87,8 @@ function uniqueEmail(label = 'participant') {
  * @param {Record<string, Record<string, any>>} [options.rights] REDCap user rights that differ from
  *        DEFAULT_USER_RIGHTS, per username, e.g. { alice: { user_rights: 1 } }
  * @param {Record<string, string>} [options.userDags] username -> unique DAG name, e.g. { bob: 'dag_1' }
+ * @param {boolean} [options.surveyQueue] turn on REDCap's survey queue, which then lists form_1
+ *        for every record (default false)
  * @returns {Promise<TestProject>}
  */
 async function createTestProject(adminPage, options = {}) {
@@ -87,7 +96,11 @@ async function createTestProject(adminPage, options = {}) {
     if (!superToken) throw new Error('REDCAP_SUPER_TOKEN is not set: global-setup.js has not run');
 
     const title = `${options.title || 'REDCapPRO Test'} ${unique()}`;
-    const token = await new RedcapApi(superToken).createProject(title, path.join(config.dataDir, 'REDCapPRO_TestProject.xml'));
+    const token = await new RedcapApi(superToken).createProject(
+        title,
+        path.join(config.dataDir, 'REDCapPRO_TestProject.xml'),
+        options.surveyQueue ? (xml) => xml.replace('</redcap:SurveysGroup>', `</redcap:SurveysGroup>\n${SURVEY_QUEUE_XML}`) : undefined
+    );
     const api = new RedcapApi(token);
     const pid = (await api.projectInfo()).project_id;
 

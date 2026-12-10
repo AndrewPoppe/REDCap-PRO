@@ -9,6 +9,9 @@ namespace YaleREDCap\REDCapPRO;
  * made there only protects the rendering of the survey. This class checks submissions, in
  * redcap_every_page_before_render, from the participant's REDCapPRO session, and refuses them
  * the way redcap_survey_page_top refuses the survey page.
+ *
+ * It also checks requests for a record's survey queue, which REDCap answers without running
+ * redcap_survey_page_top (see checkSurveyQueue()).
  */
 class SurveySubmissionGuard
 {
@@ -54,6 +57,35 @@ class SurveySubmissionGuard
     }
 
     /**
+     * Whether this request is for a record's survey queue (?sq=), with or without the rendered page
+     *
+     * Requests for the module's own AJAX endpoint (__passthru=ExternalModules) also carry the
+     * survey queue hash, but REDCap answers them before it gets to the survey queue.
+     *
+     * @param mixed $project_id The project ID REDCap passed to the hook
+     *
+     * @return bool
+     */
+    public static function isSurveyQueueRequest($project_id) : bool
+    {
+        return isset($project_id)
+            && defined("PAGE") && strtolower(PAGE) === "surveys/index.php"
+            && isset($_GET["sq"])
+            && ($_GET["__passthru"] ?? null) !== "ExternalModules";
+    }
+
+    /**
+     * The survey queue hash of this request, as REDCap reads it (Survey::checkSurveyQueueHash())
+     *
+     * @return string
+     */
+    public static function getSurveyQueueHash() : string
+    {
+        $hash = $_GET["sq"] ?? "";
+        return is_string($hash) ? substr(trim($hash), 0, 10) : "";
+    }
+
+    /**
      * Checks whether the participant of this browser's REDCapPRO session may submit this project's surveys
      *
      * @return array{status: string, username: ?string, rcpro_participant_id: ?int, needs_enrollment: bool, record_dag: ?int}
@@ -66,6 +98,43 @@ class SurveySubmissionGuard
             $result = $this->checkRecordDag($result, $this->getSubmittedRecordDags());
         }
         return $result;
+    }
+
+    /**
+     * Checks whether the participant of this browser's REDCapPRO session may see this request's
+     * survey queue: the same checks as for the survey page, for the record the queue belongs to
+     * (GHSA-p2h9-f9p5-h65p)
+     *
+     * @return array{status: string, username: ?string, rcpro_participant_id: ?int, needs_enrollment: bool, record_dag: ?int}
+     */
+    public function checkSurveyQueue() : array
+    {
+        $auth   = new Auth($this->module->APPTITLE);
+        $result = $this->checkSession($auth->get_session_values_without_starting());
+        if ( $result["status"] === self::ALLOWED ) {
+            $result = $this->checkRecordDag($result, $this->getSurveyQueueRecordDags(self::getSurveyQueueHash()));
+        }
+        return $result;
+    }
+
+    /**
+     * Gets the DAG of the record a survey queue hash belongs to
+     *
+     * @param string $survey_queue_hash
+     *
+     * @return string[] The DAG ID, or none if the record has no DAG or the hash is not one of this project's
+     */
+    public function getSurveyQueueRecordDags(string $survey_queue_hash) : array
+    {
+        if ( $survey_queue_hash === "" ) {
+            return [];
+        }
+        [ $project_id, $record ] = \Survey::checkSurveyQueueHash($survey_queue_hash, false);
+        if ( (int) $project_id !== $this->project_id || (string) $record === "" ) {
+            return [];
+        }
+        $group_id = \Records::getRecordGroupId($this->project_id, (string) $record);
+        return is_numeric($group_id) ? [ (string) $group_id ] : [];
     }
 
     /**
@@ -281,12 +350,18 @@ class SurveySubmissionGuard
             $error    = $e->getMessage();
         }
         if ( !$enrolled ) {
-            $this->module->logEvent("Auto-enrollment failed", [
+            $parameters = [
                 "rcpro_participant_id" => $result["rcpro_participant_id"],
                 "rcpro_project_id"     => $projectHelper->getProjectIdFromPID($this->project_id),
-                "survey_hash"          => (string) $_GET["s"],
                 "error_message"        => $error
-            ]);
+            ];
+            // The survey, or the survey queue, the participant was enrolled from
+            if ( isset($_GET["s"]) ) {
+                $parameters["survey_hash"] = (string) $_GET["s"];
+            } else {
+                $parameters["survey_queue_hash"] = self::getSurveyQueueHash();
+            }
+            $this->module->logEvent("Auto-enrollment failed", $parameters);
             $result["status"] = self::ENROLLMENT_FAILED;
         } elseif ( $enrolled !== -1 ) {
             $this->module->notifyAutoEnrollment($this->project_id);
@@ -317,11 +392,13 @@ class SurveySubmissionGuard
      * redcap_survey_page_top, such as the return code page or the CAPTCHA, would be shown again and again.
      *
      * It is also used for survey page requests that would show REDCap's return-code prompt before
-     * redcap_survey_page_top runs, so that the participant logs in first (issue #138).
+     * redcap_survey_page_top runs, so that the participant logs in first (issue #138), or the
+     * record's survey queue without running it.
      *
      * @param array $result What check() returned
      * @param bool $isSubmission False for a survey page request: it is not logged as a refused
-     *                           submission, and the second login step leads back to this survey
+     *                           submission but as redcap_survey_page_top logs it, and the second
+     *                           login step leads back to this survey
      *
      * @return void
      */
@@ -351,6 +428,17 @@ class SurveySubmissionGuard
             }
             $this->module->logEvent("Survey submission refused", $parameters);
         }
+        if ( !$isSubmission && in_array($result["status"], [ self::NOT_ENROLLED, self::WRONG_DAG ], true) ) {
+            // Logged as redcap_survey_page_top logs it, as this request does not get there
+            $parameters = [
+                "rcpro_participant_id" => $result["rcpro_participant_id"],
+                "survey_hash"          => $survey_hash
+            ];
+            if ( isset($result["record_dag"]) ) {
+                $parameters["group_id"] = $result["record_dag"];
+            }
+            $this->module->logEvent($result["status"] === self::NOT_ENROLLED ? "Participant not enrolled" : "Participant wrong DAG", $parameters);
+        }
 
         if ( $result["status"] === self::MFA_PENDING ) {
             if ( !$isSubmission ) {
@@ -360,21 +448,7 @@ class SurveySubmissionGuard
             return;
         }
 
-        if ( $result["status"] === self::NOT_ENROLLED ) {
-            $this->module->showNotEnrolledPage();
-            $this->module->exitAfterHook();
-            return;
-        }
-
-        if ( $result["status"] === self::WRONG_DAG ) {
-            $this->module->showWrongDagPage();
-            $this->module->exitAfterHook();
-            return;
-        }
-
-        if ( $result["status"] === self::ENROLLMENT_FAILED ) {
-            $this->module->showEnrollmentFailedPage();
-            $this->module->exitAfterHook();
+        if ( $this->showRefusalPage($result["status"], $auth) ) {
             return;
         }
 
@@ -387,5 +461,105 @@ class SurveySubmissionGuard
         \Session::savecookie($this->module->APPTITLE . "_survey_url", APP_PATH_SURVEY_FULL . "?s=" . rawurlencode($survey_hash), 0, true);
         $auth->set_survey_active_state(true);
         $this->module->redirectAfterHook($this->module->getUrl("src/login.php", true) . "&s=" . rawurlencode($survey_hash));
+    }
+
+    /**
+     * Refuses a survey queue request (see checkSurveyQueue()) and answers the way
+     * redcap_survey_page_top answers a request for a survey page: the login, the second login
+     * step, the Not Enrolled page, the wrong DAG page or the failed enrollment page, each leading
+     * back to the survey queue.
+     *
+     * A request for the queue without the page around it (an AJAX request) only gets an error status.
+     *
+     * @param array $result What checkSurveyQueue() returned
+     *
+     * @return void
+     */
+    public function refuseSurveyQueue(array $result) : void
+    {
+        // As REDCap decides whether to answer with the queue alone (System::init())
+        $isAjax = ($GLOBALS["isAjax"] ?? false) === true
+            || strtolower((string) ($_SERVER["HTTP_X_REQUESTED_WITH"] ?? "")) === "xmlhttprequest";
+        if ( $isAjax ) {
+            http_response_code(403);
+            $this->module->exitAfterHook();
+            return;
+        }
+
+        $survey_queue_hash = self::getSurveyQueueHash();
+        $survey_queue_url  = APP_PATH_SURVEY_FULL . "?sq=" . rawurlencode($survey_queue_hash);
+
+        // REDCap will not handle this request any further, so the REDCapPRO session can now be
+        // made the active session, as on the survey page
+        $auth = new Auth($this->module->APPTITLE);
+        $auth->init(true);
+        $language = new Language($this->module);
+        $language->handleLanguageChangeRequest();
+
+        if ( in_array($result["status"], [ self::NOT_ENROLLED, self::WRONG_DAG ], true) ) {
+            $parameters = [
+                "rcpro_participant_id" => $result["rcpro_participant_id"],
+                "rcpro_username"       => $result["username"],
+                "reason"               => $result["status"],
+                "survey_queue_hash"    => $survey_queue_hash
+            ];
+            // Only when known: logEvent() throttles by comparing every parameter, which never matches a null
+            if ( isset($result["record_dag"]) ) {
+                $parameters["group_id"] = $result["record_dag"];
+            }
+            $this->module->logEvent("Survey queue refused", $parameters);
+        }
+
+        if ( $result["status"] === self::MFA_PENDING ) {
+            $auth->set_survey_url($survey_queue_url);
+            $this->module->redirectAfterHook($this->module->getUrl("src/mfa.php", true));
+            return;
+        }
+
+        if ( $this->showRefusalPage($result["status"], $auth) ) {
+            return;
+        }
+
+        // Not logged in: the login (or a new account) leads back to the survey queue
+        $auth->set_survey_url($survey_queue_url);
+        $auth->set_redcap_project_id($this->project_id);
+        $auth->set_data_access_group_id(null);
+        \Session::savecookie($this->module->APPTITLE . "_survey_url", $survey_queue_url, 0, true);
+        $auth->set_survey_active_state(true);
+        $this->module->redirectAfterHook($this->module->getUrl("src/login.php", true) . "&sq=" . rawurlencode($survey_queue_hash));
+    }
+
+    /**
+     * Shows the page that tells a logged-in participant why they may not go on, as
+     * redcap_survey_page_top does, and stops REDCap from handling the request any further
+     *
+     * A session that the active REDCapPRO session shows as logged in, but in which checkSession()
+     * found no logged-in participant (its participant was not found, or the session could not be
+     * read without starting it), gets an error page: the login page would send the browser
+     * straight back here.
+     *
+     * @param string $status The status of the refused check
+     * @param Auth $auth The active REDCapPRO session (see Auth::init())
+     *
+     * @return bool Whether a page was shown (false for the statuses that lead to a login step)
+     */
+    private function showRefusalPage(string $status, Auth $auth) : bool
+    {
+        if ( $status === self::NOT_ENROLLED ) {
+            $this->module->showNotEnrolledPage();
+        } elseif ( $status === self::WRONG_DAG ) {
+            $this->module->showWrongDagPage();
+        } elseif ( $status === self::ENROLLMENT_FAILED ) {
+            $this->module->showEnrollmentFailedPage();
+        } elseif ( $status === self::NOT_LOGGED_IN && $auth->is_logged_in() ) {
+            $ui = new UI($this->module);
+            $ui->ShowParticipantHeader($this->module->tt("error_title"));
+            echo "<p style='text-align:center;'>" . $this->module->tt("error_generic1") . "<br>" . $this->module->tt("error_generic2") . "</p>";
+            $ui->EndParticipantPage();
+        } else {
+            return false;
+        }
+        $this->module->exitAfterHook();
+        return true;
     }
 }

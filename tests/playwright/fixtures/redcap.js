@@ -224,17 +224,29 @@ class RedcapApi {
     }
 
     /**
+     * Survey queue link of one record. The project's survey queue must be on.
+     * @param {string} record
+     */
+    surveyQueueLink(record) {
+        return this.text({ content: 'surveyQueueLink', record });
+    }
+
+    /**
      * Create a project from a REDCap XML (CDISC ODM) file. Requires a super API token.
      * @param {string} title
      * @param {string} [xmlFile] path of the project XML; without it the project is empty
+     * @param {(xml: string) => string} [editXml] changes the project XML before it is sent
      * @returns {Promise<string>} the new project's API token (belonging to the super token's user)
      */
-    async createProject(title, xmlFile) {
+    async createProject(title, xmlFile, editXml) {
         const params = /** @type {Record<string, string>} */ ({
             content: 'project',
             data: JSON.stringify([{ project_title: title, purpose: 0 }]),
         });
-        if (xmlFile) params.odm = fs.readFileSync(xmlFile, 'utf8');
+        if (xmlFile) {
+            const xml = fs.readFileSync(xmlFile, 'utf8');
+            params.odm = editXml ? editXml(xml) : xml;
+        }
         const token = (await this.text(params)).trim();
         if (!/^[A-F0-9]{32}$/.test(token)) throw new Error(`Project creation did not return a token: ${token}`);
         return token;
