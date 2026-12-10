@@ -38,6 +38,10 @@ class REDCapPRO extends AbstractExternalModule
     const HEADER_LOGO_MAX_BYTES  = 2 * 1024 * 1024;
     const HEADER_LOGO_UNREADABLE = "The header logo file could not be read.";
 
+    /** Password reset and username emails a participant can ask for without logging in, per period */
+    const REMINDER_EMAIL_LIMIT          = 3;
+    const REMINDER_EMAIL_PERIOD_SECONDS = 900;
+
     // Read-only ajax actions that are safe to send a second time (see initializeJavascriptModuleObject)
     const AJAX_RETRY_ACTIONS = [
         "downloadLanguageFile",
@@ -1675,6 +1679,44 @@ class REDCapPRO extends AbstractExternalModule
             return $this->log($message, $parameters);
         }
         return null;
+    }
+
+    /**
+     * Logs a password reset or username email that someone asked for without logging in, unless
+     * the participant has already been sent REMINDER_EMAIL_LIMIT of them within
+     * REMINDER_EMAIL_PERIOD_SECONDS (GHSA-54q5-pv48-6vqh). The caller sends the email only when
+     * this returns true, and shows the same message either way.
+     *
+     * The row is written with log(), not logEvent(), whose de-duplication would leave rows out.
+     *
+     * @param string $message e.g. "Password Reset Email Sent"
+     * @param array $parameters must include rcpro_participant_id
+     * @return bool whether the email may be sent
+     */
+    public function logReminderEmailIfAllowed(string $message, array $parameters) : bool
+    {
+        $rcpro_participant_id = (int) ($parameters["rcpro_participant_id"] ?? 0);
+        try {
+            $limited = $this->framework->throttle(
+                "message = ? AND rcpro_participant_id = ? AND (project_id IS NULL OR project_id IS NOT NULL)",
+                [ $message, $rcpro_participant_id ],
+                self::REMINDER_EMAIL_PERIOD_SECONDS,
+                self::REMINDER_EMAIL_LIMIT
+            );
+            if ( $limited ) {
+                $this->logEvent("Email Not Sent - Limit Reached", [
+                    "rcpro_participant_id" => $rcpro_participant_id,
+                    "email_type"           => $message
+                ]);
+                return false;
+            }
+            $parameters["module_token"] = $this->getModuleToken();
+            $this->log($message, $parameters);
+            return true;
+        } catch ( \Throwable $e ) {
+            $this->logError("Error checking the email limit", $e);
+            return false;
+        }
     }
 
     /**

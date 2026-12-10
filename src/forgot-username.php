@@ -31,13 +31,15 @@ if ( $_SERVER["REQUEST_METHOD"] === "POST" ) {
             $rcpro_participant_id = $participantHelper->getParticipantIdFromEmail($email);
             if ( !empty($rcpro_participant_id) ) {
                 $username = $participantHelper->getUserName($rcpro_participant_id);
-                $module->logEvent("Username Reminder Email Sent", [
+                $allowed  = $module->logReminderEmailIfAllowed("Username Reminder Email Sent", [
                     "rcpro_participant_id" => $rcpro_participant_id,
                     "rcpro_username"       => $username
                 ]);
                 // To the address on file, not the typed one: the lookup ignores case and accents,
                 // so the typed address only has to resemble it (GHSA-p86r-v7qv-4c2m)
-                $module->sendUsernameEmail($participantHelper->getEmail((int) $rcpro_participant_id), $username);
+                if ( $allowed ) {
+                    $module->sendUsernameEmail($participantHelper->getEmail((int) $rcpro_participant_id), $username);
+                }
             }
             echo $module->tt("forgot_username_message1");
             return;

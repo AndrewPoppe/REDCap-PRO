@@ -95,7 +95,12 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
                 // Send email to user with link to reset password
                 $rcpro_participant_id = $participantHelper->getParticipantIdFromEmail($email);
                 $rcpro_username       = $participantHelper->getUserName($rcpro_participant_id);
-                $module->sendPasswordResetEmail($rcpro_participant_id, true);
+                if ( $module->logReminderEmailIfAllowed("Password Reset Email Sent", [
+                    "rcpro_participant_id" => $rcpro_participant_id,
+                    "rcpro_username"       => $rcpro_username
+                ]) ) {
+                    $module->sendPasswordResetEmail($rcpro_participant_id, true);
+                }
             } else {
                 // Create the account
                 $rcpro_username       = $participantHelper->createParticipant($email, $fname, $lname);
