@@ -111,9 +111,9 @@ if ( $verified_participant && $_SERVER["REQUEST_METHOD"] === "POST" ) {
 $ui->ShowParticipantHeader($module->tt("reset_password_title"));
 
 if ( $verified_participant ) {
-    // They have a valid token. Set their Login and MFA verification status to true.
+    // They have a valid token, which was emailed to them: that counts as the email code.
     $auth->set_login_values($verified_participant);
-    $auth->set_mfa_verification_status(true);
+    $auth->set_mfa_verified(Auth::MFA_METHOD_EMAIL);
     ?>
     <div style="text-align: center;">
         <p>

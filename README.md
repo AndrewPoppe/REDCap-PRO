@@ -104,6 +104,8 @@ link to set their password.
 *If an authenticator app is chosen for the MFA method, users will be prompted to enter a code from their authenticator app*
 ![mfa-authenticator-app](images/screenshots/mfa-authenticator-app.png)
 
+*To set up an authenticator app, users first enter the security code sent to their email address. The app's setup instructions are then shown, and the app counts as set up once a code from it has been entered. A code from an authenticator app is only accepted in projects that allow authenticator apps; other projects ask for the email code.*
+
 
 
 ## Installation

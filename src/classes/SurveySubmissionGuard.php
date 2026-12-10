@@ -98,8 +98,10 @@ class SurveySubmissionGuard
         $result["username"]             = $username;
         $result["rcpro_participant_id"] = (int) $rcpro_participant_id;
 
+        // The second factor must be one this project accepts (GHSA-7w53-j8g4-595v)
         $settings = new ProjectSettings($this->module);
-        if ( $settings->mfaEnabled($this->project_id) && ($session[$prefix . "_mfa_code_verified"] ?? null) !== true ) {
+        $auth     = new Auth($prefix);
+        if ( $settings->mfaEnabled($this->project_id) && !$auth->is_mfa_verified_for_project($this->project_id, $settings, $session) ) {
             $result["status"] = self::MFA_PENDING;
             return $result;
         }

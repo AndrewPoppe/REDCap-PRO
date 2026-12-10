@@ -32,24 +32,25 @@ $participantHelper    = new ParticipantHelper($module);
 $rcpro_participant_id = (int) $auth->get_participant_id();
 $participantEmail     = $participantHelper->getEmail($rcpro_participant_id);
 
-// Check if Authenticator App Secret already exists, if applicable
-$showFullAuthenticatorAppInfo = false;
-$mfa_secret                   = $participantHelper->getMfaSecret($rcpro_participant_id);
-if ( empty($mfa_secret) && $settings->mfaAuthenticatorAppEnabled($project_id) ) {
-    $showFullAuthenticatorAppInfo = true;
-    $mfa_secret                   = $auth->create_totp_mfa_secret();
-    $participantHelper->storeMfaSecret($rcpro_participant_id, $mfa_secret);
-    // Only now may the secret be shown on screen (showMFAInfo); later it is only emailed
-    $auth->set_authenticator_app_setup_pending(true);
-}
+// Is the option to use an Authenticator App enabled?
+$mfaAuthenticatorAppEnabled = $settings->mfaAuthenticatorAppEnabled($project_id);
+
+// Only a confirmed authenticator app can be used to log in. A new one is set up only after the
+// email code has been passed in this session, and is confirmed by a code from it (GHSA-7w53-j8g4-595v).
+$mfa_secret = $participantHelper->getConfirmedMfaSecret($rcpro_participant_id);
 
 // Processing form data when form is submitted
-$isPost = $_SERVER["REQUEST_METHOD"] == "POST";
+$isPost                     = $_SERVER["REQUEST_METHOD"] == "POST";
+$emailMfa                   = false;
+$setupAuthenticatorApp      = false;
+$startAuthenticatorAppSetup = false;
 if ( $isPost ) {
     try {
 
         // Is Email
         $emailMfa = filter_input(INPUT_POST, "emailMfa", FILTER_VALIDATE_BOOLEAN);
+        // Did the participant ask to set up an authenticator app once the email code is passed?
+        $setupAuthenticatorApp = filter_input(INPUT_POST, "setupAuthenticatorApp", FILTER_VALIDATE_BOOLEAN);
         // Keep the code as a string: authenticator app codes can start with 0
         $code = preg_replace('/[\s-]+/', '', (string) filter_input(INPUT_POST, "mfa_token"));
         if ( !preg_match('/^[0-9]{6,8}$/', $code) ) {
@@ -91,20 +92,28 @@ if ( $isPost ) {
         if ( $emailMfa ) {
             $thisPreferredMethod = 'email';
             $codeIsCorrect       = $checkCode("Checked Email MFA Code", fn() => $auth->check_email_mfa_code((int) $code));
-        } elseif ( !$settings->mfaAuthenticatorAppEnabled($project_id) ) {
+        } elseif ( !$mfaAuthenticatorAppEnabled ) {
             $codeIsCorrect = false;
         } else {
             $thisPreferredMethod = 'authenticator-app';
-            $codeIsCorrect       = $checkCode("Checked Authenticator App MFA Code", fn() => $auth->check_totp_mfa_code($code, $mfa_secret));
+            // A secret being set up is checked only for a session that has passed the email code
+            $totp_secret   = $mfa_secret ?? ($auth->is_mfa_method_verified(Auth::MFA_METHOD_EMAIL) ? $participantHelper->getPendingMfaSecret($rcpro_participant_id) : null);
+            $codeIsCorrect = $checkCode("Checked Authenticator App MFA Code", fn() => !empty($totp_secret) && $auth->check_totp_mfa_code($code, $totp_secret));
+            if ( $codeIsCorrect && empty($mfa_secret) ) {
+                $codeIsCorrect = $participantHelper->confirmMfaSecret($rcpro_participant_id, $totp_secret);
+                $mfa_secret    = $codeIsCorrect ? $totp_secret : null;
+            }
         }
         if ( $codeIsCorrect ) {
             // Set MFA method preference
             $participantHelper->setMfaMethodPreference($rcpro_participant_id, $thisPreferredMethod);
             // Set MFA verification status
-            $auth->set_mfa_verification_status(true);
-            $auth->set_authenticator_app_setup_pending(false);
+            $auth->set_mfa_verified($thisPreferredMethod);
             // Redirect user to appropriate page
-            if ( $auth->is_survey_url_set() ) {
+            if ( $emailMfa && $setupAuthenticatorApp && $mfaAuthenticatorAppEnabled && empty($mfa_secret) ) {
+                // Now that the email code is passed, set up the authenticator app on this page
+                $startAuthenticatorAppSetup = true;
+            } elseif ( $auth->is_survey_url_set() ) {
                 header("location: " . $auth->get_survey_url());
             } elseif ( isset($qstring["s"]) ) {
                 header("location: " . APP_PATH_SURVEY_FULL . $_SERVER['QUERY_STRING']);
@@ -123,14 +132,22 @@ if ( $isPost ) {
     }
 }
 
-// Is the option to use an Authenticator App enabled?
-$mfaAuthenticatorAppEnabled = $settings->mfaAuthenticatorAppEnabled($project_id);
+// The setup instructions (with the secret) are shown on this page only to a session that has passed
+// the email code; before that, the setup link asks for the email code first. A confirmed
+// authenticator app's instructions are only emailed.
+$showFullAuthenticatorAppInfo = $mfaAuthenticatorAppEnabled && empty($mfa_secret) && $auth->is_mfa_method_verified(Auth::MFA_METHOD_EMAIL);
+$setUpAfterEmailCode          = $mfaAuthenticatorAppEnabled && empty($mfa_secret) && !$showFullAuthenticatorAppInfo;
 
 // Get user's current MFA method preference
 $mfaMethodfPreference = $mfaAuthenticatorAppEnabled ? $participantHelper->getMfaMethodPreference($rcpro_participant_id) : null;
 
 // Check if user initiated a resend of email MFA code or if email is the only MFA method enabled or if email is the user's current preference
 $resend = filter_input(INPUT_GET, "resend", FILTER_VALIDATE_BOOLEAN);
+// A code resent, or a wrong code entered, while the participant sets up an authenticator app still leads to the setup
+$keepAuthenticatorAppSetup = $setUpAfterEmailCode && (
+    ($resend && filter_input(INPUT_GET, "setupAuthenticatorApp", FILTER_VALIDATE_BOOLEAN)) ||
+    ($isPost && $emailMfa && $setupAuthenticatorApp)
+);
 
 if ( $resend || (!$isPost && !$mfaAuthenticatorAppEnabled) || (!$isPost && $mfaMethodfPreference === 'email') ) {
     $auth->clear_email_mfa_code();
@@ -139,8 +156,9 @@ if ( $resend || (!$isPost && !$mfaAuthenticatorAppEnabled) || (!$isPost && $mfaM
 }
 
 // Which should be shown?
-$showEmail            = $mfaMethodfPreference === 'email' || $resend || $emailMfa || !$mfaAuthenticatorAppEnabled;
-$showAuthenticatorApp = !$showEmail && ($isPost || $mfaMethodfPreference === 'authenticator-app');
+// (after a code from the app was refused, its form is shown again with the error)
+$showEmail            = !$startAuthenticatorAppSetup && ((!$isPost && $mfaMethodfPreference === 'email') || $resend || $emailMfa || !$mfaAuthenticatorAppEnabled);
+$showAuthenticatorApp = $startAuthenticatorAppSetup || (!$showEmail && ($isPost || $mfaMethodfPreference === 'authenticator-app'));
 
 // This method starts the html doc
 $ui = new UI($module);
@@ -166,6 +184,9 @@ $ui->ShowParticipantHeader($module->framework->tt('mfa_text8'));
                 </div>
             </div>
         </h4>
+        <p id="authenticatorAppSetupHint" style="display: none;">
+            <?= $module->framework->tt("mfa_info26") ?>
+        </p>
         <span style="font-size: large;">
             <?= $resend ? $module->framework->tt("mfa_resend1") : $module->framework->tt("mfa_text1") ?>
             <strong>
@@ -193,10 +214,11 @@ $ui->ShowParticipantHeader($module->framework->tt('mfa_text8'));
         </div>
         <input type="hidden" name="redcap_csrf_token" value="<?= $module->framework->getCSRFToken() ?>">
         <input type="hidden" name="emailMfa" value="true">
+        <input type="hidden" name="setupAuthenticatorApp" id="setupAuthenticatorApp" value="false">
     </form>
     <hr>
     <div style="text-align: center;">
-        <?= $module->framework->tt('mfa_resend2') ?> <a href="<?= $module->getUrl("src/mfa.php?resend=true", true); ?>">
+        <?= $module->framework->tt('mfa_resend2') ?> <a id="resendEmailMfaCode" href="<?= $module->getUrl("src/mfa.php?resend=true", true); ?>">
             <?= $module->framework->tt('mfa_resend3') ?>
         </a>
     </div>
@@ -252,9 +274,17 @@ $ui->ShowParticipantHeader($module->framework->tt('mfa_text8'));
         <div style="text-align: center;">
             <?= $module->framework->tt('mfa_info25') ?>
             <a href="javascript:;" onclick="window.rcpro.showMFAInfo();return false;">
-                <?= $showFullAuthenticatorAppInfo ? $module->framework->tt('mfa_info1') : $module->framework->tt('mfa_info24') ?>
+                <?= empty($mfa_secret) ? $module->framework->tt('mfa_info1') : $module->framework->tt('mfa_info24') ?>
             </a>
         </div>
+        <?php if ( $showFullAuthenticatorAppInfo && $auth->is_survey_url_set() ) { ?>
+            <!-- The email code is passed, so the participant may go on without finishing the setup -->
+            <div style="text-align: center;" id="continueWithoutAuthenticatorApp">
+                <a href="<?= \REDCap::escapeHtml($auth->get_survey_url()) ?>">
+                    <?= $module->framework->tt('mfa_info27') ?>
+                </a>
+            </div>
+        <?php } ?>
     <?php } ?>
 </div>
 
@@ -456,13 +486,44 @@ $module->framework->tt_transferToJavascriptModuleObject();
     }
 
     window.rcpro.showMFAChoice = function () {
+        window.rcpro.setAuthenticatorAppSetupAfterEmail(false);
         $('#mfaChoiceContainer').show();
         $('#mfaAuthenticatorContainer').hide();
         $('#emailMFAContainer').hide();
     }
 
+    window.rcpro.setAuthenticatorAppSetupAfterEmail = function (setup) {
+        $('#setupAuthenticatorApp').val(setup ? 'true' : 'false');
+        $('#authenticatorAppSetupHint').toggle(setup);
+        // A resent code leads to the setup as well
+        const resend = $('#resendEmailMfaCode');
+        resend.data('href', resend.data('href') ?? resend.attr('href'));
+        resend.attr('href', resend.data('href') + (setup ? '&setupAuthenticatorApp=true' : ''));
+    }
+
     window.rcpro.showMFAInfo = function () {
-        <?php if ( $showFullAuthenticatorAppInfo ) { ?>
+        <?php if ( $setUpAfterEmailCode ) { ?>
+            // The email code comes first; the instructions are shown once it is entered
+            window.rcpro.toasts.loading.show();
+            window.rcpro.ajax('sendMfaTokenEmail', [])
+                .then(function (result) {
+                    window.rcpro.toasts.loading.hide();
+                    if (!result) {
+                        // Error sending email
+                        window.rcpro.showToast('error', window.mfa_messaging1);
+                        return;
+                    }
+                    window.rcpro.setAuthenticatorAppSetupAfterEmail(true);
+                    $('.is-invalid').removeClass('is-invalid');
+                    $('#mfaChoiceContainer').hide();
+                    $('#mfaAuthenticatorContainer').hide();
+                    $('#emailMFAContainer').show();
+                })
+                .catch(function (error) {
+                    // Error sending email
+                    window.rcpro.showToast('error', window.mfa_messaging1);
+                });
+        <?php } elseif ( $showFullAuthenticatorAppInfo ) { ?>
             window.rcpro.toasts.loading.show();
             window.rcpro.ajax('showMFAInfo', [])
                 .then(function (result) {
@@ -556,6 +617,12 @@ $module->framework->tt_transferToJavascriptModuleObject();
                 $(this).addClass('was-validated');
             });
         });
+
+        <?php if ( $startAuthenticatorAppSetup ) { ?>
+            window.rcpro.showMFAInfo();
+        <?php } elseif ( $keepAuthenticatorAppSetup ) { ?>
+            window.rcpro.setAuthenticatorAppSetupAfterEmail(true);
+        <?php } ?>
     });
 </script>
 <!-- Authenticator App Info Modal -->

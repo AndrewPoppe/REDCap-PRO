@@ -1,8 +1,9 @@
 // @ts-check
 /**
  * Multi-factor authentication with an authenticator app: the settings that allow it, the
- * choice between app and email, first-time setup (secret and QR code), codes from the app,
- * the emailed setup instructions, and switching between the two methods.
+ * choice between app and email, first-time setup (secret and QR code, only after the email
+ * code), codes from the app, the emailed setup instructions, switching between the two
+ * methods, and projects that allow only the email code (GHSA-7w53-j8g4-595v).
  *
  * Codes are generated with fixtures/totp.js from the secret the module shows, as an
  * authenticator app would.
@@ -14,6 +15,7 @@ const {
     SUBJECT,
     createTestProject,
     createParticipant,
+    enrollParticipant,
     loginOnSurvey,
     setProjectMfa,
     waitForMfaCode,
@@ -21,6 +23,7 @@ const {
     moduleLogRows,
 } = require('../fixtures/rcpro');
 const { moduleUrl, getModuleSettings, saveModuleSettings, asAdmin } = require('../fixtures/redcap');
+const { Mailpit } = require('../fixtures/mailpit');
 const { totp, secondsLeftInStep } = require('../fixtures/totp');
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -37,8 +40,11 @@ const TEXT = {
     appHeading: 'Enter the code from your Authenticator App',
     appExamples: 'Examples of authenticator apps are Google Authenticator and Microsoft Authenticator',
     emailHeading: 'Check your email for the security code',
+    emailFirst: 'Before you set up an authenticator app, enter the security code sent to your email address.',
     setupLink: 'How do I set up my authenticator app?',
     sendInstructions: 'Send instructions to my email address',
+    continueWithoutApp: 'Continue without setting up an authenticator app',
+    resendCode: 'Resend Code',
     instructionsTitle: 'Authenticator App Instructions',
     shownOnce: 'Please Note: These instructions will only be displayed once.',
     step2: 'Step 2: Scan the QR code below with your authenticator app',
@@ -130,19 +136,40 @@ async function expectSurvey(page, participant) {
 }
 
 /**
- * The first-time route through the MFA page: choose the authenticator app and open the
- * setup instructions. Leaves the instructions dialog open and returns the secret it shows.
+ * On the authenticator app form, ask for the setup instructions: the email code comes first,
+ * then the instructions open. Leaves the instructions dialog open and returns the secret it shows.
+ * @param {Page} page
+ * @param {Participant} participant
+ */
+async function setUpAfterEmailCode(page, participant) {
+    // A code emailed earlier (e.g. when the page opened) must not be taken for the new one
+    await new Mailpit().deleteTo(participant.email);
+    const since = Date.now();
+    await appPanel(page).getByText(TEXT.setupLink).click();
+    await expect(emailPanel(page)).toBeVisible();
+    await expect(emailPanel(page).locator('#authenticatorAppSetupHint')).toBeVisible();
+    await expect(emailPanel(page).locator('#authenticatorAppSetupHint')).toHaveText(TEXT.emailFirst);
+    await expect(appPanel(page)).toBeHidden();
+    const { code } = await waitForMfaCode(participant.email, since);
+    await submitMfaCode(emailPanel(page), code);
+    const modal = page.locator('#authAppInfoModal');
+    await expect(modal).toBeVisible();
+    await expect(appPanel(page)).toBeVisible();
+    await expect(modal.locator('#authAppAccountKey')).toHaveText(/^[A-Z2-7]{16}$/);
+    return /** @type {string} */ (await modal.locator('#authAppAccountKey').textContent());
+}
+
+/**
+ * The first-time route through the MFA page: choose the authenticator app, ask for the setup
+ * instructions and enter the email code. Leaves the instructions dialog open and returns the
+ * secret it shows.
  * @param {Page} page
  * @param {Participant} participant
  */
 async function openSetupInstructions(page, participant) {
     await loginToMfaPage(page, participant);
     await option(page, TEXT.appOption).click();
-    await appPanel(page).getByText(TEXT.setupLink).click();
-    const modal = page.locator('#authAppInfoModal');
-    await expect(modal).toBeVisible();
-    await expect(modal.locator('#authAppAccountKey')).toHaveText(/^[A-Z2-7]{16}$/);
-    return /** @type {string} */ (await modal.locator('#authAppAccountKey').textContent());
+    return setUpAfterEmailCode(page, participant);
 }
 
 /**
@@ -226,7 +253,7 @@ test.describe('first-time setup and later logins', () => {
     /** @type {string} */
     let secret;
 
-    test('a new participant chooses a method, sets up the app from the secret and QR code, and a code from it opens the survey', async ({ adminPage, participantPage, mail, snap }) => {
+    test('a new participant chooses the app, passes the email code, sets up the app from the secret and QR code, and a code from it opens the survey', async ({ adminPage, participantPage, mail, snap }) => {
         participant = await createParticipant(adminPage, project.pid);
         const since = Date.now();
         await loginToMfaPage(participantPage, participant);
@@ -247,8 +274,17 @@ test.describe('first-time setup and later logins', () => {
         await expect(appPanel(participantPage).locator('input[name="mfa_token"]')).toHaveAttribute('placeholder', 'Enter the security code');
         await expect(appPanel(participantPage)).toContainText(`Need help? ${TEXT.setupLink}`);
         await snap(participantPage, 'authenticator app form');
+        // Choosing the app sends no email code; asking for the setup instructions does
+        await mail.expectNoEmail({ to: participant.email, subject: SUBJECT.MFA_CODE, since }, 1000);
 
+        // GHSA-7w53-j8g4-595v: the secret is shown only after the email code
         await appPanel(participantPage).getByText(TEXT.setupLink).click();
+        await expect(emailPanel(participantPage).locator('#authenticatorAppSetupHint')).toBeVisible();
+        await expect(emailPanel(participantPage).locator('#authenticatorAppSetupHint')).toHaveText(TEXT.emailFirst);
+        await expect(participantPage.locator('#authAppInfoModal')).toBeHidden();
+        await snap(participantPage, 'email code before the setup instructions');
+        const { code } = await waitForMfaCode(participant.email, since);
+        await submitMfaCode(emailPanel(participantPage), code);
         const modal = participantPage.locator('#authAppInfoModal');
         await expect(modal).toBeVisible();
         await expect(modal.locator('#authAppInfoLabel')).toHaveText(TEXT.instructionsTitle);
@@ -284,14 +320,16 @@ test.describe('first-time setup and later logins', () => {
         await submitMfaCode(appPanel(participantPage), await appCode(secret));
         await expectSurvey(participantPage, participant);
         await snap(participantPage, 'survey after the app code');
-        await mail.expectNoEmail({ to: participant.email, subject: SUBJECT.MFA_CODE, since }, 1000);
 
         await expect(await moduleLogRows(adminPage, project.pid, participant.username, 'MFA Secret Stored')).toHaveCount(1);
-        await expect(await moduleLogRows(adminPage, project.pid, participant.username, 'MFA Method Preference Stored')).toHaveCount(1);
+        await expect(await moduleLogRows(adminPage, project.pid, participant.username, 'MFA Secret Confirmed')).toHaveCount(1);
+        // Once for the email code, once for the app
+        await expect(await moduleLogRows(adminPage, project.pid, participant.username, 'MFA Method Preference Stored')).toHaveCount(2);
         await snap(adminPage, 'module log');
     });
 
-    test('at the next login only the app code is asked for and the secret is no longer shown', async ({ participantPage, snap }) => {
+    test('at the next login only the app code is asked for and the secret is no longer shown', async ({ participantPage, mail, snap }) => {
+        await mail.deleteTo(participant.email);
         await loginToMfaPage(participantPage, participant);
         await expect(appPanel(participantPage)).toBeVisible();
         await expect(choicePanel(participantPage)).toBeHidden();
@@ -304,6 +342,7 @@ test.describe('first-time setup and later logins', () => {
 
         await submitMfaCode(appPanel(participantPage), await appCode(secret));
         await expectSurvey(participantPage, participant);
+        await mail.expectNoEmail({ to: participant.email, subject: SUBJECT.MFA_CODE }, 1000);
     });
 
     test('wrong codes and codes from more than two steps ago are rejected; a code from the step before, typed with a dash, is accepted', async ({ participantPage, snap }) => {
@@ -398,7 +437,7 @@ test.describe('setup instructions by email', () => {
         expect(new URL(qrUrl).searchParams.get('otpauth')).toContain(`secret=${participant.secret}&`);
         await snap(info, 'instructions page');
 
-        // Deliberate (src/authenticator-app-info.php:42-44): the link proves access to the
+        // Deliberate (src/authenticator-app-info.php): the link proves access to the
         // participant's email, so the session it opens needs no further code
         await info.goto(project.surveyUrl);
         await expectSurvey(info, participant);
@@ -406,6 +445,159 @@ test.describe('setup instructions by email', () => {
         const reused = await newParticipantPage();
         await reused.goto(secondLink);
         await expect(reused.getByText(TEXT.linkInvalid)).toBeVisible();
+    });
+
+    // GHSA-7w53-j8g4-595v
+    test('the emailed link shows no secret, and creates none, while the participant has no confirmed app', async ({ adminPage, participantPage, newParticipantPage, mail, snap }) => {
+        const participant = await createParticipant(adminPage, project.pid);
+        await loginToMfaPage(participantPage, participant);
+        await mail.deleteTo(participant.email);
+        await participantPage.waitForFunction(() => typeof (/** @type {any} */ (window).rcpro?.ajax) === 'function');
+        const sent = await participantPage.evaluate(() => /** @type {any} */ (window).rcpro.ajax('sendMFAInfo', []));
+        expect(sent).toBeTruthy();
+        const email = await mail.waitForEmail({ to: participant.email, subject: SUBJECT.AUTHENTICATOR_INFO });
+        const link = /** @type {string} */ (email.links.find((href) => href.includes('authenticator-app-info')));
+
+        const info = await newParticipantPage();
+        await info.goto(link);
+        await expect(info.locator('h2.title')).toHaveText(TEXT.instructionsTitle);
+        await expect(info.getByText(TEXT.linkInvalid)).toBeVisible();
+        await expect(info.locator('#authAppAccountKey')).toHaveCount(0);
+        await snap(info, 'instructions link without an app');
+        await expect(await moduleLogRows(adminPage, project.pid, participant.username, 'MFA Secret Stored')).toHaveCount(0);
+    });
+});
+
+test.describe('the setup after the email code', () => {
+    test('a resent or mistyped email code still leads to the setup, and the participant may go on without finishing it', async ({ adminPage, participantPage, mail, snap }) => {
+        const participant = await createParticipant(adminPage, project.pid);
+        await loginToMfaPage(participantPage, participant);
+        await option(participantPage, TEXT.appOption).click();
+        await mail.deleteTo(participant.email);
+        await appPanel(participantPage).getByText(TEXT.setupLink).click();
+        const hint = emailPanel(participantPage).locator('#authenticatorAppSetupHint');
+        await expect(hint).toBeVisible();
+        await waitForMfaCode(participant.email);
+
+        await mail.deleteTo(participant.email);
+        await Promise.all([
+            participantPage.waitForEvent('domcontentloaded'),
+            emailPanel(participantPage).getByRole('link', { name: TEXT.resendCode }).click(),
+        ]);
+        await expect(hint).toBeVisible();
+        await snap(participantPage, 'code resent during the setup');
+        const { code } = await waitForMfaCode(participant.email);
+
+        await submitMfaCode(emailPanel(participantPage), String((Number(code) + 1) % 1000000).padStart(6, '0'));
+        await expect(emailPanel(participantPage).locator('.invalid-feedback')).toHaveText(TEXT.invalid);
+        await expect(hint).toBeVisible();
+
+        await submitMfaCode(emailPanel(participantPage), code);
+        const modal = participantPage.locator('#authAppInfoModal');
+        await expect(modal).toBeVisible();
+        await modal.locator('button.btn-close').click();
+        await expect(modal).toBeHidden();
+        await expect(appPanel(participantPage)).toBeVisible();
+        await snap(participantPage, 'setup left unfinished');
+        await appPanel(participantPage).getByRole('link', { name: TEXT.continueWithoutApp }).click();
+        await expectSurvey(participantPage, participant);
+    });
+});
+
+// GHSA-7w53-j8g4-595v
+test.describe('a participant who has passed only the password', () => {
+    test('cannot get a secret, and no code passes without a confirmed app', async ({ adminPage, participantPage, snap }) => {
+        const participant = await createParticipant(adminPage, project.pid);
+        await loginToMfaPage(participantPage, participant);
+
+        await participantPage.waitForFunction(() => typeof (/** @type {any} */ (window).rcpro?.ajax) === 'function');
+        const instructions = await participantPage.evaluate(() => /** @type {any} */ (window).rcpro.ajax('showMFAInfo', []));
+        expect(instructions).toBeNull();
+
+        await option(participantPage, TEXT.appOption).click();
+        await submitMfaCode(appPanel(participantPage), '123456');
+        await expect(appPanel(participantPage).locator('.invalid-feedback')).toHaveText(TEXT.invalid);
+        await snap(participantPage, 'app code without an app');
+
+        const survey = await participantPage.request.get(project.surveyUrl, { maxRedirects: 0 });
+        expect(survey.status()).toBe(302);
+        expect(survey.headers().location).toContain('page=src%2Fmfa');
+        await expect(await moduleLogRows(adminPage, project.pid, participant.username, 'MFA Secret Stored')).toHaveCount(0);
+    });
+
+    test('a secret shown after the email code counts only once a code from it was entered in such a session', async ({ adminPage, participantPage, newParticipantPage, snap }) => {
+        const participant = await createParticipant(adminPage, project.pid);
+        const secret = await openSetupInstructions(participantPage, participant);
+        // The participant leaves without entering a code from the app; the email code opened the survey
+        await participantPage.goto(project.surveyUrl);
+        await expectSurvey(participantPage, participant);
+
+        const next = await newParticipantPage();
+        await loginToMfaPage(next, participant);
+        // The email code was the last method used, so it is offered first
+        await expect(emailPanel(next)).toBeVisible();
+        await emailPanel(next).getByRole('button', { name: 'Change method' }).click();
+        await option(next, TEXT.appOption).click();
+        await submitMfaCode(appPanel(next), await appCode(secret));
+        await expect(appPanel(next).locator('.invalid-feedback')).toHaveText(TEXT.invalid);
+        await expect(next).toHaveURL(/page=src%2Fmfa/);
+        await snap(next, 'code from an app that was not confirmed');
+
+        // After the email code the same secret is shown again, and a code from it confirms it
+        await expect(await setUpAfterEmailCode(next, participant)).toBe(secret);
+        await next.locator('#authAppInfoModal button.btn-close').click();
+        await submitMfaCode(appPanel(next), await appCode(secret));
+        await expectSurvey(next, participant);
+
+        const third = await newParticipantPage();
+        await loginToMfaPage(third, participant);
+        await expect(appPanel(third)).toBeVisible();
+        await submitMfaCode(appPanel(third), await appCode(secret));
+        await expectSurvey(third, participant);
+    });
+});
+
+// GHSA-7w53-j8g4-595v
+test.describe('a project that allows only the email code', () => {
+    test('is not opened by a code from the app, and refuses app codes on its own 2-Step Login page', async ({ adminPage, participantPage, newParticipantPage, snap }) => {
+        const emailOnly = await createTestProject(adminPage, { title: 'MFA authenticator email only' });
+        await setProjectMfa(adminPage, emailOnly.pid, { mfa: true, authenticatorApp: false });
+        const participant = await participantWithApp(adminPage, newParticipantPage);
+        await enrollParticipant(adminPage, emailOnly.pid, participant.email);
+
+        await loginToMfaPage(participantPage, participant);
+        await submitMfaCode(appPanel(participantPage), await appCode(participant.secret));
+        await expectSurvey(participantPage, participant);
+
+        const survey = await participantPage.request.get(emailOnly.surveyUrl, { maxRedirects: 0 });
+        expect(survey.status()).toBe(302);
+        expect(survey.headers().location).toContain('page=src%2Fmfa');
+        await participantPage.goto(emailOnly.surveyUrl);
+        await expect(participantPage).toHaveURL(/page=src%2Fmfa/);
+        await expect(emailPanel(participantPage).locator('h4')).toHaveText(TEXT.emailHeading);
+        await snap(participantPage, 'email code asked for in the email-only project');
+
+        // An app code posted to this project's 2-Step Login page does not count either
+        const csrf = await emailPanel(participantPage).locator('input[name="redcap_csrf_token"]').inputValue();
+        const posted = await participantPage.request.post(participantPage.url(), {
+            form: { mfa_token: await appCode(participant.secret), authApp: 'true', redcap_csrf_token: csrf },
+            maxRedirects: 0,
+        });
+        expect(posted.status()).toBe(200);
+        expect(await posted.text()).toContain(TEXT.invalid);
+        const stillRefused = await participantPage.request.get(emailOnly.surveyUrl, { maxRedirects: 0 });
+        expect(stillRefused.status()).toBe(302);
+
+        // The request above was given a new CSRF token, so the page's form needs a fresh one. Loading
+        // the page again sends a new code (after the email helper's second of clock slack).
+        await participantPage.waitForTimeout(1500);
+        const resent = Date.now();
+        await participantPage.goto(participantPage.url());
+        const { code } = await waitForMfaCode(participant.email, resent);
+        await submitMfaCode(emailPanel(participantPage), code);
+        // The 2-Step Login page goes on to this project's survey, not the one the participant logged in on
+        await expect(participantPage).toHaveURL(emailOnly.surveyUrl);
+        await expect(participantPage.locator('input[name="survey_username"]')).toHaveValue(participant.username);
     });
 });
 

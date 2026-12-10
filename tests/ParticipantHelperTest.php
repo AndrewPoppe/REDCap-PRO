@@ -595,15 +595,39 @@ class ParticipantHelperTest extends RedcapProTestCase
         $this->assertArrayNotHasKey($p['id'], $this->helper->getAllParticipantProjects());
     }
 
-    public function testMfaSecretIsStoredPerParticipant()
+    // --- Authenticator app secret (GHSA-7w53-j8g4-595v) ---
+
+    /** A secret as versions before GHSA-7w53-j8g4-595v stored it: without a status */
+    private function storeSecretWithoutStatus(int $participantId, string $secret) : void
+    {
+        $this->module->query(
+            "INSERT INTO redcap_external_modules_log_parameters (log_id, name, value) VALUES (?, 'mfa_secret', ?)",
+            [ $participantId, $secret ]
+        );
+    }
+
+    public function testParticipantHasNoMfaSecretByDefault()
+    {
+        $p = $this->createParticipant();
+
+        $this->assertSame([ 'secret' => null, 'status' => null ], $this->helper->getMfaSecretState($p['id']));
+        $this->assertNull($this->helper->getMfaSecret($p['id']));
+        $this->assertNull($this->helper->getConfirmedMfaSecret($p['id']));
+        $this->assertNull($this->helper->getPendingMfaSecret($p['id']));
+    }
+
+    public function testSetupStoresOnePendingSecretPerParticipantAndUsesItAgain()
     {
         $p     = $this->createParticipant();
         $other = $this->createParticipant();
-        $this->assertNull($this->helper->getMfaSecret($p['id']));
 
-        $this->assertTrue($this->helper->storeMfaSecret($p['id'], 'JBSWY3DPEHPK3PXP'));
+        $secret = $this->helper->getMfaSecretForSetup($p['id']);
 
-        $this->assertSame('JBSWY3DPEHPK3PXP', $this->helper->getMfaSecret($p['id']));
+        $this->assertMatchesRegularExpression('/^[A-Z2-7]{16}$/', $secret);
+        $this->assertSame([ 'secret' => $secret, 'status' => 'pending' ], $this->helper->getMfaSecretState($p['id']));
+        $this->assertSame($secret, $this->helper->getPendingMfaSecret($p['id']));
+        $this->assertNull($this->helper->getConfirmedMfaSecret($p['id']), 'a pending secret is not an authenticator app yet');
+        $this->assertSame($secret, $this->helper->getMfaSecretForSetup($p['id']), 'opening the instructions again shows the same secret');
         $this->assertNull($this->helper->getMfaSecret($other['id']));
 
         $logs = $this->findLogs('MFA Secret Stored', [ 'rcpro_participant_id', 'rcpro_username' ]);
@@ -612,20 +636,85 @@ class ParticipantHelperTest extends RedcapProTestCase
         $this->assertSame($p['username'], $logs[0]['rcpro_username']);
     }
 
-    public function testFirstMfaSecretIsKeptWhenASecondOneIsStored()
+    public function testSetupReleasesItsLock()
     {
         $p = $this->createParticipant();
-        $this->helper->storeMfaSecret($p['id'], 'JBSWY3DPEHPK3PXP');
 
-        // storeMfaSecret() is a plain INSERT, so a second secret is refused by the database (the pages
-        // only store a secret when there is none). The framework prints the failed query.
-        $this->captureOutput(function () use ($p, &$result) {
-            $result = $this->helper->storeMfaSecret($p['id'], 'GEZDGNBVGY3TQOJQ');
-        });
+        $this->assertNotNull($this->helper->getMfaSecretForSetup($p['id']));
+        $this->assertNotNull($this->helper->getMfaSecretForSetup($p['id']));
 
-        $this->assertNull($result);
-        $this->assertSame('JBSWY3DPEHPK3PXP', $this->helper->getMfaSecret($p['id']));
-        $this->assertCount(1, $this->findLogs('Error storing MFA secret'));
+        $free = $this->module->query("SELECT IS_FREE_LOCK(?)", [ 'redcap_pro_mfa_' . $p['id'] ])->fetch_row()[0];
+        $this->assertSame(1, (int) $free);
+    }
+
+    public function testConfirmedSecretIsTheAuthenticatorAppAndIsNotShownForSetupAgain()
+    {
+        $p      = $this->createParticipant();
+        $secret = $this->helper->getMfaSecretForSetup($p['id']);
+
+        $this->assertTrue($this->helper->confirmMfaSecret($p['id'], $secret));
+
+        $this->assertSame($secret, $this->helper->getConfirmedMfaSecret($p['id']));
+        $this->assertNull($this->helper->getPendingMfaSecret($p['id']));
+        $this->assertNull($this->helper->getMfaSecretForSetup($p['id']));
+        $this->assertSame($secret, $this->helper->getMfaSecret($p['id']));
+        $this->assertCount(1, $this->findLogs('MFA Secret Stored'));
+        $this->assertCount(1, $this->findLogs('MFA Secret Confirmed'));
+    }
+
+    public function testOnlyThePendingSecretCanBeConfirmed()
+    {
+        $p = $this->createParticipant();
+        $this->assertFalse($this->helper->confirmMfaSecret($p['id'], 'JBSWY3DPEHPK3PXP'), 'no secret');
+
+        $secret = $this->helper->getMfaSecretForSetup($p['id']);
+        $this->assertFalse($this->helper->confirmMfaSecret($p['id'], $secret === 'JBSWY3DPEHPK3PXP' ? 'GEZDGNBVGY3TQOJQ' : 'JBSWY3DPEHPK3PXP'));
+        $this->assertFalse($this->helper->confirmMfaSecret($p['id'], ''));
+        $this->assertSame($secret, $this->helper->getPendingMfaSecret($p['id']));
+        $this->assertCount(0, $this->findLogs('MFA Secret Confirmed'));
+    }
+
+    public function testOldSecretOfAParticipantWhoNeverUsedTheAppIsNotAnAuthenticatorApp()
+    {
+        $p = $this->createParticipant();
+        $this->storeSecretWithoutStatus($p['id'], 'JBSWY3DPEHPK3PXP');
+        $email = $this->createParticipant();
+        $this->storeSecretWithoutStatus($email['id'], 'GEZDGNBVGY3TQOJQ');
+        $this->helper->setMfaMethodPreference($email['id'], 'email');
+
+        foreach ( [ $p, $email ] as $participant ) {
+            $this->assertNull($this->helper->getMfaSecretState($participant['id'])['status']);
+            $this->assertNull($this->helper->getConfirmedMfaSecret($participant['id']));
+            $this->assertNull($this->helper->getPendingMfaSecret($participant['id']));
+        }
+    }
+
+    public function testSetupReplacesAnOldSecretThatIsNotConfirmed()
+    {
+        // It may not have been set up by the participant
+        $p = $this->createParticipant();
+        $this->storeSecretWithoutStatus($p['id'], 'JBSWY3DPEHPK3PXP');
+
+        $secret = $this->helper->getMfaSecretForSetup($p['id']);
+
+        $this->assertNotSame('JBSWY3DPEHPK3PXP', $secret);
+        $this->assertSame($secret, $this->helper->getMfaSecret($p['id']));
+        $this->assertSame($secret, $this->helper->getPendingMfaSecret($p['id']));
+    }
+
+    public function testOldSecretOfAParticipantWhoLogsInWithTheAppIsKeptAsConfirmed()
+    {
+        $p = $this->createParticipant();
+        $this->storeSecretWithoutStatus($p['id'], 'JBSWY3DPEHPK3PXP');
+        $this->helper->setMfaMethodPreference($p['id'], 'authenticator-app');
+
+        $this->assertSame('JBSWY3DPEHPK3PXP', $this->helper->getConfirmedMfaSecret($p['id']));
+        $this->assertSame('confirmed', $this->getLogParameter($p['id'], 'mfa_secret_status'));
+
+        // Marked once, so it stays an authenticator app after the participant uses the email code
+        $this->helper->setMfaMethodPreference($p['id'], 'email');
+        $this->assertSame('JBSWY3DPEHPK3PXP', $this->helper->getConfirmedMfaSecret($p['id']));
+        $this->assertNull($this->helper->getMfaSecretForSetup($p['id']));
     }
 
     public function testParticipantHasNoMfaMethodPreferenceByDefault()

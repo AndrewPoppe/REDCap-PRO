@@ -514,8 +514,11 @@ class REDCapPRO extends AbstractExternalModule
             // Participant helper
             $participantHelper = new ParticipantHelper($this);
 
-            // Check MFA Token
-            if ( $settings->mfaEnabled((int) $project_id) && !$auth->is_mfa_verified() ) {
+            // Check MFA Token: the second factor must be one this project accepts (GHSA-7w53-j8g4-595v)
+            if ( $settings->mfaEnabled((int) $project_id) && !$auth->is_mfa_verified_for_project((int) $project_id, $settings) ) {
+                // After the second factor, return to this survey rather than one opened earlier
+                $auth->set_survey_url($this->getSurveyReturnUrl($survey_hash));
+                $auth->set_redcap_project_id($project_id);
                 header("location: " . $this->framework->getUrl("src/mfa.php", true));
                 $this->exitAfterHook();
                 return;
