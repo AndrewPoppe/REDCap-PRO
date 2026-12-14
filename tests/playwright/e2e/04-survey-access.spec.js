@@ -125,6 +125,8 @@ async function expectRefusal(page, participant, expected) {
     expect(href).toContain(`mailto:${CONTACT['pc-email']}?subject=${expected.subject}&body=`);
     expect(href).toContain(`REDCapPRO Username: ${participant.username}`);
     await expect(page.locator('#questiontable')).toHaveCount(0);
+    // REDCap 17.5.4+ prints the survey title bar (title, text-size buttons) before the hook that shows this page
+    await expect(page.locator('#surveytitlelogo')).toBeHidden();
 }
 
 const NOT_ENROLLED = {

@@ -144,6 +144,10 @@ class UI
                         .wrapper { width: 360px; }
                         .form-group { margin-top: 20px; }
                         .center { display: flex; justify-content: center; align-items: center; }
+                        /* The Not Enrolled, Wrong DAG and Enrollment Failed pages are drawn inside a survey
+                           page. Since REDCap 17.5.4 the survey title bar (title, logo, text-size buttons)
+                           is printed before redcap_survey_page_top, so hide it */
+                        #surveytitlelogo { display: none !important; }
                     </style>
                 </head>
                 <body dir="' . $this->languageDirection . '">

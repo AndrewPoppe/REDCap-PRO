@@ -274,8 +274,8 @@ test.describe('form validation', () => {
 
         const dialog = swal(page);
         await expect(dialog.locator('.swal2-title')).toHaveText('The participant was successfully registered and enrolled in this project');
-        await expect(dialog.locator('.swal2-html-container')).toContainText(`First Name:: ${UNUSUAL_NAME.first}`);
-        await expect(dialog.locator('.swal2-html-container')).toContainText(`Last Name:: ${UNUSUAL_NAME.last}`);
+        await expect(dialog.locator('.swal2-html-container')).toContainText(`First Name: ${UNUSUAL_NAME.first}`);
+        await expect(dialog.locator('.swal2-html-container')).toContainText(`Last Name: ${UNUSUAL_NAME.last}`);
         await expect(dialog.locator('.swal2-html-container b')).toHaveCount(0);
         await snap(page, 'result dialog');
 
@@ -418,7 +418,7 @@ test.describe('Register and Enroll', () => {
         const result = swal(page);
         await expect(result.locator('.swal2-title')).toHaveText('The participant was successfully registered and enrolled in this project');
         await expect(result.locator('.swal2-html-container')).toHaveText(
-            `First Name:: DagnyLast Name:: TwoEmail:: ${email}Data Access Group:: DAG 2`
+            `First Name: DagnyLast Name: TwoEmail: ${email}Data Access Group: DAG 2`
         );
         await snap(page, 'registered and enrolled');
         await mail.waitForEmail({ to: email, subject: SUBJECT.ACCOUNT, since });
@@ -447,7 +447,7 @@ test.describe('Register and Enroll', () => {
         await swal(page).locator('select.swal2-select').selectOption({ label: 'Unassigned' });
         await swal(page).locator('button.swal2-confirm').click();
 
-        await expect(swal(page).locator('.swal2-html-container')).toContainText('Data Access Group:: Unassigned');
+        await expect(swal(page).locator('.swal2-html-container')).toContainText('Data Access Group: Unassigned');
         await snap(page, 'enrolled unassigned');
 
         const row = await manageRows(page, project.pid, email);
@@ -479,7 +479,7 @@ test.describe('Register and Enroll', () => {
         await registerAndEnrollButton(page).click();
 
         await expect(swal(page).locator('.swal2-title')).toHaveText('The participant was successfully registered and enrolled in this project');
-        await expect(swal(page).locator('.swal2-html-container')).toContainText('Data Access Group:: DAG 1');
+        await expect(swal(page).locator('.swal2-html-container')).toContainText('Data Access Group: DAG 1');
         await snap(page, 'enrolled without a prompt');
 
         const row = await manageRows(page, project.pid, email);
@@ -528,7 +528,7 @@ test.describe('Register and Enroll', () => {
         await registerAndEnrollButton(page).click();
 
         await expect(swal(page).locator('.swal2-title')).toHaveText('The participant was successfully registered and enrolled in this project');
-        await expect(swal(page).locator('.swal2-html-container')).toHaveText(`First Name:: NodagLast Name:: ProjectEmail:: ${email}`);
+        await expect(swal(page).locator('.swal2-html-container')).toHaveText(`First Name: NodagLast Name: ProjectEmail: ${email}`);
         await snap(page, 'enrolled in a project without DAGs');
 
         const username = await usernameFromEmail(mail, email, since);

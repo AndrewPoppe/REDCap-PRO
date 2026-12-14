@@ -150,10 +150,11 @@ if ( $_SERVER["REQUEST_METHOD"] == "POST" ) {
                     $body  = $module->tt("project_register_please_try_enrolling_manually");
                 } else {
                     $title = $module->tt("project_register_registered_and_enrolled");
-                    $body  = "<strong>" . $module->tt("project_enroll_first_name_label") . "</strong>: " . $fname_clean . "<br>" .
-                        "<strong>" . $module->tt("project_enroll_last_name_label") . "</strong>: " . $lname_clean . "<br>" .
-                        "<strong>" . $module->tt("project_enroll_email_label") . "</strong>: " . $email . "<br>";
-                    $body .= $projectHasDags ? '<strong>' . $module->tt("project_enroll_dag_label") . '</strong>: ' . $project_dags[$dag] . '<br>' : '';
+                    // The labels already end in a colon (they are also the Enroll page's form labels)
+                    $body  = "<strong>" . $module->tt("project_enroll_first_name_label") . "</strong> " . $fname_clean . "<br>" .
+                        "<strong>" . $module->tt("project_enroll_last_name_label") . "</strong> " . $lname_clean . "<br>" .
+                        "<strong>" . $module->tt("project_enroll_email_label") . "</strong> " . $email . "<br>";
+                    $body .= $projectHasDags ? '<strong>' . $module->tt("project_enroll_dag_label") . '</strong> ' . $project_dags[$dag] . '<br>' : '';
                 }
             }
 
